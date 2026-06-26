@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>フリマツール ダウンロード＆インストール</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif;
+    background: linear-gradient(135deg, #ff4757, #ff6348);
+    min-height: 100vh;
+    padding: 24px;
+    color: #1f2937;
+  }
+  .container {
+    max-width: 720px;
+    margin: 0 auto;
+    background: white;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+  }
+  header {
+    padding: 28px 32px;
+    background: linear-gradient(135deg, #ff4757, #ff6348);
+    color: white;
+  }
+  header h1 { font-size: 26px; font-weight: 800; margin-bottom: 4px; }
+  header p { font-size: 13px; opacity: 0.95; }
+  main { padding: 24px 32px 36px; }
+
+  .download {
+    text-align: center;
+    margin: 8px 0 24px;
+    padding: 24px;
+    background: #fff5f5;
+    border-radius: 12px;
+    border: 1px dashed #ff4757;
+  }
+  .download a.dl-btn {
+    display: inline-block;
+    background: #ff4757;
+    color: white;
+    text-decoration: none;
+    font-size: 16px;
+    font-weight: 800;
+    padding: 14px 32px;
+    border-radius: 999px;
+    box-shadow: 0 6px 16px rgba(255,71,87,0.4);
+    transition: transform 0.05s, box-shadow 0.15s;
+  }
+  .download a.dl-btn:hover { box-shadow: 0 8px 22px rgba(255,71,87,0.5); }
+  .download a.dl-btn:active { transform: scale(0.97); }
+  .download .ver { display: block; margin-top: 10px; font-size: 11px; color: #9ca3af; }
+
+  .step {
+    margin: 16px 0;
+    padding: 18px 20px;
+    background: #f9fafb;
+    border-left: 4px solid #ff4757;
+    border-radius: 6px;
+  }
+  .step-num {
+    display: inline-block;
+    background: #ff4757;
+    color: white;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    text-align: center;
+    line-height: 26px;
+    font-weight: 800;
+    margin-right: 8px;
+  }
+  .step h3 { display: inline-block; font-size: 15px; vertical-align: middle; }
+  .step p { margin: 8px 0 4px 34px; font-size: 13px; color: #4b5563; line-height: 1.7; }
+  .copy-box {
+    margin-left: 34px;
+    margin-top: 8px;
+    display: flex;
+    background: #1e1e2e;
+    color: #cdd6f4;
+    border-radius: 6px;
+    overflow: hidden;
+    font-family: 'Menlo', monospace;
+    font-size: 12px;
+  }
+  .copy-text { flex: 1; padding: 12px 14px; white-space: nowrap; overflow-x: auto; user-select: all; }
+  .copy-btn {
+    background: #ff4757; color: white; border: none; padding: 0 16px;
+    font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .copy-btn.copied { background: #2ed573; }
+  .key {
+    display: inline-block; background: #e5e7eb; border-radius: 3px; padding: 2px 6px;
+    font-size: 11px; font-family: 'Menlo', monospace; border: 1px solid #d1d5db;
+  }
+  .note {
+    margin-left: 34px; margin-top: 8px; font-size: 11px; color: #6b7280;
+    background: #fffbeb; padding: 8px 12px; border-radius: 4px; border-left: 3px solid #f59e0b;
+  }
+  .feature {
+    margin: 20px 0 8px; padding: 16px; background: #eff6ff;
+    border-radius: 8px; border-left: 4px solid #3b82f6;
+  }
+  .feature h4 { color: #1e40af; font-size: 14px; margin-bottom: 6px; }
+  .feature ul { margin-left: 18px; font-size: 12px; color: #1d4ed8; line-height: 1.8; }
+  footer {
+    text-align: center; padding: 16px; background: #f9fafb;
+    font-size: 11px; color: #6b7280; border-top: 1px solid #e5e7eb;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🛍 フリマツール</h1>
+    <p>Yahoo!フリマ・メルカリ・ラクマ 一括値下げ＆在庫管理（Chrome拡張機能）</p>
+  </header>
+  <main>
+
+    <div class="download">
+      <a class="dl-btn" href="frima-tool.zip" download>⬇ 拡張機能をダウンロード</a>
+      <span class="ver">frima-tool.zip / v2.3.0</span>
+    </div>
+
+    <div class="feature">
+      <h4>✨ 主な機能</h4>
+      <ul>
+        <li>3サービスの出品を一括取得して全件値下げ</li>
+        <li>カテゴリ選択（Tシャツ・ポロ・パーカー…）で対象を絞り込み</li>
+        <li>追加キーワードでさらに絞り込み（例：半袖）</li>
+        <li>値下げ額・最低価格・処理間隔を設定可能</li>
+      </ul>
+    </div>
+
+    <div class="step">
+      <span class="step-num">1</span>
+      <h3>ダウンロードしたzipを解凍</h3>
+      <p>上のボタンで <b>frima-tool.zip</b> を保存し、ダブルクリックで解凍します（フォルダができます）。</p>
+    </div>
+
+    <div class="step">
+      <span class="step-num">2</span>
+      <h3>Chrome拡張機能ページを開く</h3>
+      <p>下のURLをコピーして、Chromeのアドレスバーに貼り付け：</p>
+      <div class="copy-box">
+        <span class="copy-text" id="copy1">chrome://extensions/</span>
+        <button class="copy-btn" data-target="copy1">コピー</button>
+      </div>
+    </div>
+
+    <div class="step">
+      <span class="step-num">3</span>
+      <h3>デベロッパーモードをON</h3>
+      <p>右上のトグルスイッチをONにする（青くなる）</p>
+    </div>
+
+    <div class="step">
+      <span class="step-num">4</span>
+      <h3>「パッケージ化されていない拡張機能を読み込む」をクリック</h3>
+      <p>左上のボタンをクリックし、手順1で解凍した <b>フォルダ</b> を選択します。</p>
+      <div class="note">
+        💡 既に古いバージョンを入れている場合は、先に一覧から削除するか、拡張機能ページの「更新」ボタンを押してください。
+      </div>
+    </div>
+
+    <div class="step">
+      <span class="step-num">5</span>
+      <h3>アイコンをツールバーに固定</h3>
+      <p>Chrome右上の <span class="key">🧩</span> パズルアイコン →「フリマツール」横の📌でピン留め</p>
+    </div>
+
+  </main>
+  <footer>困ったらClaudeに「拡張機能が動かない」と伝えてください</footer>
+</div>
+
+<script>
+document.querySelectorAll('.copy-btn').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const target = document.getElementById(btn.dataset.target);
+    const text = target.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      const r = document.createRange();
+      r.selectNode(target);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(r);
+      document.execCommand('copy');
+      window.getSelection().removeAllRanges();
+    }
+    const original = btn.textContent;
+    btn.textContent = '✓ 完了';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = original; btn.classList.remove('copied'); }, 1500);
+  });
+});
+</script>
+</body>
+</html>

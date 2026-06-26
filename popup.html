@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1>🛍 フリマツール</h1>
+    <div id="header-status" class="status-pill">待機中</div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-platform="yahoo" style="--c:#ff4757">Yahoo!フリマ</button>
+    <button class="tab" data-platform="mercari" style="--c:#ff0211">メルカリ</button>
+    <button class="tab" data-platform="rakuma" style="--c:#bf0000">ラクマ</button>
+  </nav>
+
+  <section class="card">
+    <h2>1. 商品リスト</h2>
+    <div class="row">
+      <button id="btn-fetch-list" class="primary">商品リスト取得</button>
+    </div>
+    <div class="meta" id="list-meta">未取得</div>
+  </section>
+
+  <section class="card">
+    <h2>2. カテゴリ絞込（任意）</h2>
+    <div class="row">
+      <label>カテゴリ：
+        <select id="filter-category" style="width:200px">
+          <option value="">すべて</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label>追加キーワード：
+        <input type="text" id="filter-keyword" placeholder="例：半袖（任意・空白可）" style="width:150px">
+      </label>
+    </div>
+    <div class="row">
+      <button id="btn-apply-filter" class="secondary" disabled>絞込を適用</button>
+    </div>
+    <div class="meta" id="filter-meta"></div>
+  </section>
+
+  <section class="card">
+    <h2>3. 値下げ設定</h2>
+
+    <div class="row">
+      <label>値下げ額：
+        <select id="reduce-amount">
+          <option value="100" selected>¥100</option>
+          <option value="50">¥50</option>
+          <option value="200">¥200</option>
+          <option value="300">¥300</option>
+          <option value="500">¥500</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label>最低価格：
+        <input type="number" id="min-price" value="300" min="300" step="50">円
+      </label>
+    </div>
+    <div class="row">
+      <label>処理間隔：
+        <input type="number" id="interval-ms" value="3000" min="1000" step="500">ms
+      </label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>4. 実行</h2>
+    <div class="row">
+      <button id="btn-start" class="success" disabled>全件値下げ実行</button>
+      <button id="btn-stop" class="danger" disabled>停止</button>
+    </div>
+    <div class="row">
+      <button id="btn-reset" class="secondary">進捗リセット</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>進捗</h2>
+    <progress id="progress" value="0" max="100"></progress>
+    <div class="meta" id="progress-text">0 / 0</div>
+    <div id="log" class="log"></div>
+  </section>
+
+  <script src="platforms/yahoo.js"></script>
+  <script src="platforms/mercari.js"></script>
+  <script src="platforms/rakuma.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

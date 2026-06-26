@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "フリマツール",
+  "version": "2.3.0",
+  "description": "Yahoo!フリマ・メルカリ・ラクマの全商品を一括値下げ・在庫管理（カテゴリ/キーワード絞込対応）",
+  "permissions": ["storage", "scripting", "tabs", "activeTab"],
+  "host_permissions": [
+    "https://paypayfleamarket.yahoo.co.jp/*",
+    "https://jp.mercari.com/*",
+    "https://fril.jp/*",
+    "https://item.fril.jp/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "フリマツール",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://paypayfleamarket.yahoo.co.jp/item/*/edit*",
+        "https://paypayfleamarket.yahoo.co.jp/my/item/selling*",
+        "https://jp.mercari.com/sell/edit/*",
+        "https://jp.mercari.com/mypage/listings*",
+        "https://fril.jp/*",
+        "https://item.fril.jp/*"
+      ],
+      "js": [
+        "platforms/yahoo.js",
+        "platforms/mercari.js",
+        "platforms/rakuma.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
