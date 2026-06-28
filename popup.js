@@ -33,18 +33,34 @@ function getPlatform() {
   return PLATFORMS[currentPlatformId];
 }
 
+// アンカー要素から商品名を抽出（"商品画像"等の汎用altは除外し、テキストを優先）
+function pickTitleFromAnchor(a) {
+  const img = a.querySelector('img');
+  const isJunk = (t) => !t || /^(商品)?画像$|^(no\s?)?image$|^写真$|^thumbnail$/i.test(t.trim());
+  const cands = [
+    (a.textContent || '').replace(/\s+/g, ' ').trim(),
+    a.getAttribute('aria-label') || '',
+    (img && img.getAttribute('alt')) || '',
+  ];
+  for (const c of cands) {
+    const t = (c || '').trim();
+    if (t && !isJunk(t)) return t;
+  }
+  return '';
+}
+
 // メルカリのカテゴリ階層に沿ったカテゴリ → タイトル照合キーワード群。
 // あるカテゴリは「words のいずれかがタイトルに含まれれば一致（OR）」で判定する。
 const CATEGORY_GROUPS = [
   {
     group: 'トップス',
     items: [
-      { label: 'Tシャツ/カットソー', words: ['tシャツ', 'ｔシャツ', 'カットソー', 'half', '半袖t', 'ロンt', '長袖t'] },
-      { label: 'シャツ/ブラウス', words: ['シャツ', 'ブラウス', 'ワイシャツ', 'yシャツ', 'ネルシャツ'] },
+      { label: 'Tシャツ/カットソー', words: ['tシャツ', 'ｔシャツ', 'カットソー', '半袖t', 'ロンt', '長袖t'] },
+      { label: 'シャツ/ブラウス', words: ['シャツ', 'ブラウス', 'ワイシャツ', 'yシャツ', 'ネルシャツ', 'bdシャツ', 'ボタンダウン', '開襟', 'デニムシャツ', 'チェックシャツ'], exclude: ['tシャツ', 'ｔシャツ', 'ポロシャツ', 'カットソー', 'スウェットシャツ'] },
       { label: 'ポロシャツ', words: ['ポロシャツ', 'ポロ'] },
       { label: 'パーカー', words: ['パーカー', 'フーディ', 'プルオーバー'] },
       { label: 'スウェット/トレーナー', words: ['スウェット', 'スエット', 'トレーナー'] },
-      { label: 'ニット/セーター', words: ['ニット', 'セーター', 'カットソー'] },
+      { label: 'ニット/セーター', words: ['ニット', 'セーター'], exclude: ['カットソー'] },
       { label: 'カーディガン', words: ['カーディガン', 'カーデ'] },
       { label: 'ベスト', words: ['ベスト', 'ジレ'] },
       { label: 'タンクトップ', words: ['タンクトップ', 'タンク'] },
@@ -87,6 +103,27 @@ const CATEGORY_GROUPS = [
     ],
   },
   {
+    group: 'ブランド',
+    items: [
+      { label: 'Carhartt', words: ['carhartt', 'カーハート'] },
+      { label: 'Ralph Lauren', words: ['ralph lauren', 'ralph', 'ラルフローレン', 'ポロラルフ'] },
+      { label: 'Nike', words: ['nike', 'ナイキ'] },
+      { label: 'Jordan', words: ['jordan', 'ジョーダン'] },
+      { label: 'adidas', words: ['adidas', 'アディダス'] },
+      { label: 'New Balance', words: ['new balance', 'ニューバランス'] },
+      { label: 'The North Face', words: ['north face', 'ノースフェイス'] },
+      { label: 'Columbia', words: ['columbia', 'コロンビア'] },
+      { label: 'mont-bell', words: ['mont-bell', 'montbell', 'モンベル'] },
+      { label: 'Patagonia', words: ['patagonia', 'パタゴニア'] },
+      { label: 'Harley-Davidson', words: ['harley', 'ハーレー'] },
+      { label: 'Paul Smith', words: ['paul smith', 'ポールスミス'] },
+      { label: 'ETRO', words: ['etro', 'エトロ'] },
+      { label: 'graniph', words: ['graniph', 'グラニフ'] },
+      { label: 'Stussy', words: ['stussy', 'stüssy', 'ステューシー'] },
+      { label: 'Supreme', words: ['supreme', 'シュプリーム'] },
+    ],
+  },
+  {
     group: 'バッグ/小物',
     items: [
       { label: 'バッグ', words: ['バッグ', 'バック', 'トート', 'リュック', 'ショルダー', 'ボストン'] },
@@ -100,28 +137,59 @@ const CATEGORY_GROUPS = [
   },
 ];
 
-// label → words の逆引き
-const CATEGORY_WORDS = {};
+// label → {words, exclude} の逆引き（小文字化）
+const CATEGORY_DEF = {};
 for (const g of CATEGORY_GROUPS) {
-  for (const it of g.items) CATEGORY_WORDS[it.label] = it.words;
+  for (const it of g.items) {
+    CATEGORY_DEF[it.label] = {
+      words: (it.words || []).map((w) => w.toLowerCase()),
+      exclude: (it.exclude || []).map((w) => w.toLowerCase()),
+    };
+  }
 }
 
-// カテゴリ選択ドロップダウンを optgroup 付きで生成
+// タイトルが指定カテゴリに該当するか（words のいずれかを含み、exclude を含まない）
+function titleMatchesCategory(lowerTitle, label) {
+  const def = CATEGORY_DEF[label];
+  if (!def) return false;
+  if (def.exclude.some((w) => lowerTitle.includes(w))) return false;
+  return def.words.some((w) => lowerTitle.includes(w));
+}
+
+// カテゴリ選択をチェックボックス（複数選択可）で生成
 function buildCategoryDropdown() {
   if (!els.filterCat) return;
-  // 既存の「すべて」option は残し、それ以降を再構築
-  els.filterCat.querySelectorAll('optgroup').forEach((og) => og.remove());
+  els.filterCat.innerHTML = '';
   for (const g of CATEGORY_GROUPS) {
-    const og = document.createElement('optgroup');
-    og.label = g.group;
+    const gl = document.createElement('div');
+    gl.className = 'cat-group-label';
+    gl.textContent = g.group;
+    els.filterCat.appendChild(gl);
     for (const it of g.items) {
-      const opt = document.createElement('option');
-      opt.value = it.label;
-      opt.textContent = it.label;
-      og.appendChild(opt);
+      const label = document.createElement('label');
+      label.className = 'cat-item';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'cat-cb';
+      cb.value = it.label;
+      const span = document.createElement('span');
+      span.textContent = it.label;
+      label.appendChild(cb);
+      label.appendChild(span);
+      els.filterCat.appendChild(label);
     }
-    els.filterCat.appendChild(og);
   }
+}
+
+// チェックされているカテゴリのラベル配列を返す
+function getCheckedCategories() {
+  if (!els.filterCat) return [];
+  return [...els.filterCat.querySelectorAll('.cat-cb:checked')].map((cb) => cb.value);
+}
+
+function setAllCategories(checked) {
+  if (!els.filterCat) return;
+  els.filterCat.querySelectorAll('.cat-cb').forEach((cb) => { cb.checked = checked; });
 }
 
 function logMsg(msg, type = 'info') {
@@ -295,43 +363,54 @@ async function fetchItemList() {
   await refreshUI();
 }
 
-// キーワードで対象を絞り込み、キューを再構築する
+// 現在のUI選択（カテゴリ＋キーワード）から絞込条件を取得
+function getCurrentFilter() {
+  const checkedCats = getCheckedCategories();
+  const kw = (els.filterKw.value || '').trim().toLowerCase();
+  const kwWords = kw.split(/[\s　]+/).filter(Boolean); // 追加キーワード（AND）
+  const condParts = [];
+  if (checkedCats.length > 0) condParts.push(`カテゴリ「${checkedCats.join('・')}」`);
+  if (kw) condParts.push(`キーワード「${kw}」`);
+  return {
+    checkedCats,
+    kw,
+    kwWords,
+    hasFilter: checkedCats.length > 0 || kwWords.length > 0,
+    condLabel: condParts.join(' + '),
+  };
+}
+
+// 絞込条件を allItemIds に適用して対象IDを返す
+function computeTargetIds(state, f) {
+  if (!f.hasFilter) return [...state.allItemIds];
+  return state.allItemIds.filter((id) => {
+    const title = (state.titles[id] || '').toLowerCase();
+    if (!title) return false; // タイトル不明は除外
+    // カテゴリ: 選択したいずれかのカテゴリに該当（各カテゴリ内でexclude考慮）
+    if (
+      f.checkedCats.length > 0 &&
+      !f.checkedCats.some((label) => titleMatchesCategory(title, label))
+    ) {
+      return false;
+    }
+    // 追加キーワード: すべて含む（AND）
+    if (f.kwWords.length > 0 && !f.kwWords.every((w) => title.includes(w))) return false;
+    return true;
+  });
+}
+
+// キーワード／カテゴリで対象を絞り込み、キューを再構築する
 async function applyFilter() {
   const s = await getState();
   if (s.allItemIds.length === 0) {
     logMsg('先に商品リストを取得してください', 'error');
     return;
   }
-  const catLabel = els.filterCat ? els.filterCat.value : '';
-  const catWords = (CATEGORY_WORDS[catLabel] || []).map((w) => w.toLowerCase());
-  const kw = (els.filterKw.value || '').trim().toLowerCase();
-  const kwWords = kw.split(/[\s　]+/).filter(Boolean); // 追加キーワード（AND）
+  const f = getCurrentFilter();
+  const targetIds = computeTargetIds(s, f);
 
-  const hasFilter = catWords.length > 0 || kwWords.length > 0;
-
-  let targetIds;
-  if (!hasFilter) {
-    targetIds = [...s.allItemIds];
-  } else {
-    targetIds = s.allItemIds.filter((id) => {
-      const title = (s.titles[id] || '').toLowerCase();
-      if (!title) return false; // タイトル不明は除外
-      // カテゴリ: words のいずれかを含む（OR）
-      if (catWords.length > 0 && !catWords.some((w) => title.includes(w))) return false;
-      // 追加キーワード: すべて含む（AND）
-      if (kwWords.length > 0 && !kwWords.every((w) => title.includes(w))) return false;
-      return true;
-    });
-  }
-
-  // ログ用の絞込条件ラベル
-  const condParts = [];
-  if (catLabel) condParts.push(`カテゴリ「${catLabel}」`);
-  if (kw) condParts.push(`キーワード「${kw}」`);
-  const condLabel = condParts.join(' + ');
-
-  if (hasFilter && targetIds.length === 0) {
-    logMsg(`${condLabel} に一致する商品は0件でした`, 'error');
+  if (f.hasFilter && targetIds.length === 0) {
+    logMsg(`${f.condLabel} に一致する商品は0件でした（タイトル未取得の可能性あり）`, 'error');
   }
 
   await setState({
@@ -342,8 +421,8 @@ async function applyFilter() {
     skipped: [],
   });
   logMsg(
-    hasFilter
-      ? `絞込 ${condLabel}: ${targetIds.length}件を対象に設定`
+    f.hasFilter
+      ? `絞込 ${f.condLabel}: ${targetIds.length}件を対象に設定`
       : `絞込解除: 全${targetIds.length}件を対象に設定`,
     'success'
   );
@@ -372,12 +451,7 @@ async function fetchYahooItems() {
         const m = (a.getAttribute('href') || '').match(/\/item\/(z\d+)/);
         if (!m || seen.has(m[1])) return;
         const id = m[1];
-        const img = a.querySelector('img');
-        const title =
-          (a.getAttribute('aria-label') ||
-            (img && img.getAttribute('alt')) ||
-            a.textContent ||
-            '').trim();
+        const title = pickTitleFromAnchor(a);
         seen.add(id);
         items.push({ id, title });
         foundOnPage++;
@@ -449,19 +523,24 @@ async function scrapeRakumaPaginated() {
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: () => {
+        const isJunk = (t) => !t || /^(商品)?画像$|^(no\s?)?image$|^写真$|^thumbnail$/i.test(t.trim());
+        const pickTitle = (a) => {
+          const img = a.querySelector('img');
+          const cands = [
+            (a.textContent || '').replace(/\s+/g, ' ').trim(),
+            a.getAttribute('aria-label') || '',
+            (img && img.getAttribute('alt')) || '',
+          ];
+          for (const c of cands) { const t = (c || '').trim(); if (t && !isJunk(t)) return t; }
+          return '';
+        };
         const map = {};
         // まずDOMアンカーからID＋タイトルを取得
         document.querySelectorAll('a[href*="fril.jp"]').forEach((a) => {
           const m = (a.getAttribute('href') || '').match(/([a-f0-9]{32})/);
           if (!m) return;
           const id = m[1];
-          const img = a.querySelector('img');
-          const title = (
-            a.getAttribute('aria-label') ||
-            (img && img.getAttribute('alt')) ||
-            a.textContent ||
-            ''
-          ).trim();
+          const title = pickTitle(a);
           if (!(id in map) || (!map[id] && title)) map[id] = title;
         });
         // 補完: HTML全体からIDのみ（タイトル不明分）
@@ -635,19 +714,24 @@ function scrapeMercariItems() {
   return new Promise(async (resolve) => {
     const ids = new Set();
     const titleMap = new Map();
+    // ページ文脈用のタイトル抽出（"商品画像"等の汎用altは除外・テキスト優先）
+    const pickTitle = (a) => {
+      const img = a.querySelector('img');
+      const isJunk = (t) => !t || /^(商品)?画像$|^(no\s?)?image$|^写真$|^thumbnail$/i.test(t.trim());
+      const cands = [
+        (a.textContent || '').replace(/\s+/g, ' ').trim(),
+        a.getAttribute('aria-label') || '',
+        (img && img.getAttribute('alt')) || '',
+      ];
+      for (const c of cands) { const t = (c || '').trim(); if (t && !isJunk(t)) return t; }
+      return '';
+    };
     const capture = () => {
       document.querySelectorAll('a[href*="/item/m"]').forEach((a) => {
         const m = a.href.match(/\/item\/(m\d+)/);
         if (!m) return;
         ids.add(m[1]);
-        // タイトル抽出（aria-label → img alt → テキスト）
-        const img = a.querySelector('img');
-        const title = (
-          a.getAttribute('aria-label') ||
-          (img && img.getAttribute('alt')) ||
-          a.textContent ||
-          ''
-        ).trim();
+        const title = pickTitle(a);
         if (title && !titleMap.get(m[1])) titleMap.set(m[1], title);
       });
     };
@@ -784,19 +868,24 @@ function scrapeRakumaItems() {
     ];
 
     const titleMap = new Map();
+    const isJunk = (t) => !t || /^(商品)?画像$|^(no\s?)?image$|^写真$|^thumbnail$/i.test(t.trim());
+    const pickTitle = (a) => {
+      const img = a.querySelector('img');
+      const cands = [
+        (a.textContent || '').replace(/\s+/g, ' ').trim(),
+        a.getAttribute('aria-label') || '',
+        (img && img.getAttribute('alt')) || '',
+      ];
+      for (const c of cands) { const t = (c || '').trim(); if (t && !isJunk(t)) return t; }
+      return '';
+    };
     const capture = () => {
       document.querySelectorAll('a[href*="fril.jp"]').forEach((a) => {
         for (const p of patterns) {
           const m = a.href.match(p);
           if (m) {
             ids.add(m[1]);
-            const img = a.querySelector('img');
-            const title = (
-              a.getAttribute('aria-label') ||
-              (img && img.getAttribute('alt')) ||
-              a.textContent ||
-              ''
-            ).trim();
+            const title = pickTitle(a);
             if (title && !titleMap.get(m[1])) titleMap.set(m[1], title);
             break;
           }
@@ -878,6 +967,36 @@ function scrapeRakumaItems() {
 }
 
 async function startProcessing() {
+  // 実行直前に「今のチェック状態」を必ず反映する（適用ボタン押し忘れ対策）
+  const s = await getState();
+  const f = getCurrentFilter();
+
+  // 未処理が残っている途中再開かどうか
+  const doneCount = s.processed.length + s.failed.length + s.skipped.length;
+  const isResume = doneCount > 0 && s.queue.length > 0;
+
+  if (!isResume) {
+    // 新規実行: 現在の絞込条件で対象を作り直す
+    const targetIds = computeTargetIds(s, f);
+    if (f.hasFilter && targetIds.length === 0) {
+      logMsg(`${f.condLabel} に一致する商品が0件のため中止（タイトル未取得の可能性）`, 'error');
+      return;
+    }
+    await setState({
+      itemIds: targetIds,
+      queue: [...targetIds],
+      processed: [],
+      failed: [],
+      skipped: [],
+    });
+    logMsg(
+      f.hasFilter
+        ? `絞込 ${f.condLabel}: ${targetIds.length}件を対象に値下げ`
+        : `絞込なし: 全${targetIds.length}件を対象に値下げ`,
+      'info'
+    );
+  }
+
   const config = {
     reduceAmount: parseInt(els.reduceAmt.value),
     minPrice: parseInt(els.minPrice.value),
@@ -932,6 +1051,11 @@ els.startBtn.addEventListener('click', startProcessing);
 els.stopBtn.addEventListener('click', stopProcessing);
 els.resetBtn.addEventListener('click', resetProgress);
 els.applyFilterBtn.addEventListener('click', applyFilter);
+
+const catAllLink = $('cat-all');
+const catNoneLink = $('cat-none');
+if (catAllLink) catAllLink.addEventListener('click', (e) => { e.preventDefault(); setAllCategories(true); });
+if (catNoneLink) catNoneLink.addEventListener('click', (e) => { e.preventDefault(); setAllCategories(false); });
 
 document.querySelectorAll('.tab').forEach((tab) => {
   tab.addEventListener('click', () => switchPlatform(tab.dataset.platform));

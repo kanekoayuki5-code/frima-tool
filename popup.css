@@ -144,6 +144,45 @@ progress {
   line-height: 1.4;
 }
 
+.cat-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #666;
+  margin-bottom: 6px;
+}
+.cat-actions a { color: var(--theme-color-1, #ff4757); text-decoration: none; font-weight: 600; }
+.cat-actions a:hover { text-decoration: underline; }
+
+.cat-list {
+  max-height: 150px;
+  overflow-y: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 4px 6px;
+  background: #fafafa;
+}
+.cat-group-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  margin: 6px 0 2px;
+}
+.cat-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.cat-item:hover { background: #f0f0f3; }
+.cat-item input { margin: 0; flex: none; }
+
 .log-success { color: #a6e3a1; }
 .log-error { color: #f38ba8; }
 .log-info { color: #89dceb; }

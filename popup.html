@@ -26,13 +26,13 @@
 
   <section class="card">
     <h2>2. カテゴリ絞込（任意）</h2>
-    <div class="row">
-      <label>カテゴリ：
-        <select id="filter-category" style="width:200px">
-          <option value="">すべて</option>
-        </select>
-      </label>
+    <div class="cat-toolbar">
+      <span>カテゴリ（複数選択可）</span>
+      <span class="cat-actions">
+        <a href="#" id="cat-all">全選択</a>・<a href="#" id="cat-none">解除</a>
+      </span>
     </div>
+    <div id="filter-category" class="cat-list"></div>
     <div class="row">
       <label>追加キーワード：
         <input type="text" id="filter-keyword" placeholder="例：半袖（任意・空白可）" style="width:150px">
@@ -73,7 +73,7 @@
   <section class="card">
     <h2>4. 実行</h2>
     <div class="row">
-      <button id="btn-start" class="success" disabled>全件値下げ実行</button>
+      <button id="btn-start" class="success" disabled>選択分を値下げ実行</button>
       <button id="btn-stop" class="danger" disabled>停止</button>
     </div>
     <div class="row">
