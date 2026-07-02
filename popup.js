@@ -11,6 +11,8 @@ const els = {
   intervalMs: $('interval-ms'),
   filterCat: $('filter-category'),
   filterKw: $('filter-keyword'),
+  filterEx: $('filter-exclude'),
+  presetWinterBtn: $('btn-preset-winter'),
   applyFilterBtn: $('btn-apply-filter'),
   filterMeta: $('filter-meta'),
   listMeta: $('list-meta'),
@@ -395,6 +397,15 @@ async function fetchItemList() {
     const titles = {};
     for (const it of norm) titles[it.id] = it.title || '';
 
+    // 前回より大幅に少ない場合は取りこぼしの可能性を警告
+    const prev = await getState();
+    if (prev.allItemIds.length > 0 && ids.length < prev.allItemIds.length) {
+      logMsg(
+        `⚠ 前回${prev.allItemIds.length}件 → 今回${ids.length}件。売れた分でなければ取りこぼしの可能性。もう一度「商品リスト取得」を推奨`,
+        'skip'
+      );
+    }
+
     await setState({
       itemIds: ids,
       allItemIds: ids,
@@ -412,19 +423,29 @@ async function fetchItemList() {
   await refreshUI();
 }
 
-// 現在のUI選択（カテゴリ＋キーワード）から絞込条件を取得
+// 冬物の定番ワード（除外欄プリセット用）
+const WINTER_WORDS = [
+  'ダウン', 'コート', 'ニット', 'セーター', 'フリース', 'ボア',
+  '中綿', '裏起毛', 'ウール', 'マフラー', '手袋', 'ニット帽',
+];
+
+// 現在のUI選択（カテゴリ＋キーワード＋除外）から絞込条件を取得
 function getCurrentFilter() {
   const checkedCats = getCheckedCategories();
   const kw = (els.filterKw.value || '').trim().toLowerCase();
   const kwWords = kw.split(/[\s　]+/).filter(Boolean); // 追加キーワード（AND）
+  const ex = els.filterEx ? (els.filterEx.value || '').trim().toLowerCase() : '';
+  const exWords = ex.split(/[\s　]+/).filter(Boolean); // 除外キーワード（いずれか含めば除外）
   const condParts = [];
   if (checkedCats.length > 0) condParts.push(`カテゴリ「${checkedCats.join('・')}」`);
   if (kw) condParts.push(`キーワード「${kw}」`);
+  if (ex) condParts.push(`除外「${ex}」`);
   return {
     checkedCats,
     kw,
     kwWords,
-    hasFilter: checkedCats.length > 0 || kwWords.length > 0,
+    exWords,
+    hasFilter: checkedCats.length > 0 || kwWords.length > 0 || exWords.length > 0,
     condLabel: condParts.join(' + '),
   };
 }
@@ -432,9 +453,12 @@ function getCurrentFilter() {
 // 絞込条件を allItemIds に適用して対象IDを返す
 function computeTargetIds(state, f) {
   if (!f.hasFilter) return [...state.allItemIds];
+  const hasPositive = f.checkedCats.length > 0 || f.kwWords.length > 0;
   return state.allItemIds.filter((id) => {
     const title = (state.titles[id] || '').toLowerCase();
-    if (!title) return false; // タイトル不明は除外
+    // タイトル不明: 「含む」条件があるなら判定不能なので除外。
+    // 除外条件だけなら（冬物以外を値下げ等）判定不能でも対象に残す。
+    if (!title) return !hasPositive;
     // カテゴリ: 選択したいずれかのカテゴリに該当（各カテゴリ内でexclude考慮）
     if (
       f.checkedCats.length > 0 &&
@@ -444,6 +468,8 @@ function computeTargetIds(state, f) {
     }
     // 追加キーワード: すべて含む（AND）
     if (f.kwWords.length > 0 && !f.kwWords.every((w) => title.includes(w))) return false;
+    // 除外キーワード: いずれか含めば除外
+    if (f.exWords.length > 0 && f.exWords.some((w) => title.includes(w))) return false;
     return true;
   });
 }
@@ -483,14 +509,24 @@ async function fetchYahooItems() {
   const seen = new Set();
   const items = [];
   for (let page = 1; page <= 10; page++) {
-    const res = await fetch(`https://paypayfleamarket.yahoo.co.jp/my/item/selling?page=${page}`, {
-      credentials: 'include',
-    });
-    if (!res.ok) {
-      logMsg(`ページ${page}取得失敗 (${res.status})`, 'error');
-      break;
+    // 一時的な失敗（ネットワーク・レート制限等）に備えて最大3回リトライ
+    let html = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const res = await fetch(`https://paypayfleamarket.yahoo.co.jp/my/item/selling?page=${page}`, {
+          credentials: 'include',
+        });
+        if (res.ok) {
+          html = await res.text();
+          break;
+        }
+        logMsg(`ページ${page}取得失敗 (${res.status}) ${attempt < 3 ? 'リトライします' : ''}`, 'error');
+      } catch (e) {
+        logMsg(`ページ${page}通信エラー: ${e.message} ${attempt < 3 ? 'リトライします' : ''}`, 'error');
+      }
+      await new Promise((r) => setTimeout(r, 1500 * attempt));
     }
-    const html = await res.text();
+    if (html === null) break;
 
     // DOMParserでアンカーからID＋タイトルを取得
     let foundOnPage = 0;
@@ -523,6 +559,9 @@ async function fetchYahooItems() {
     if (foundOnPage === 0) break;
     logMsg(`ページ${page}: ${foundOnPage}件発見`, 'info');
     await new Promise((r) => setTimeout(r, 500));
+  }
+  if (items.length === 0) {
+    logMsg('0件でした。Yahoo!フリマにログインしているか確認してください', 'error');
   }
   return items;
 }
@@ -720,27 +759,32 @@ async function scrapeFromTab(listingUrl, domain, scrapeFunc) {
     await new Promise((r) => setTimeout(r, 1500));
   }
 
-  // バックグラウンドタブではJSがthrottleされる可能性があるので、
-  // スクレイプ前にタブを一瞬だけアクティブにしてレンダリングを促す
+  // バックグラウンドタブはChromeが描画・タイマーを間引くため、
+  // 仮想スクロールが進まず取りこぼしの原因になる。
+  // スクレイプ中はタブを前面に保ち、終わったら元のタブに戻す。
+  let beforeActiveId = null;
   try {
     const beforeActiveTabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    const beforeActiveId = beforeActiveTabs[0]?.id;
+    beforeActiveId = beforeActiveTabs[0]?.id;
     await chrome.tabs.update(tab.id, { active: true });
-    await new Promise((r) => setTimeout(r, 2000)); // 描画促進
-    // すぐ元のタブに戻す（ポップアップ復帰用）
-    if (beforeActiveId && beforeActiveId !== tab.id) {
-      await chrome.tabs.update(beforeActiveId, { active: true });
-    }
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 2000)); // 描画待ち
   } catch (e) {
     // タブ切替に失敗してもスクレイプは試行
   }
 
-  logMsg('スクロール＆DOM取得実行中（30-60秒）...', 'info');
-  const [{ result }] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: scrapeFunc,
-  });
+  logMsg('スクロール＆DOM取得実行中（30-60秒・タブは触らないでください）...', 'info');
+  let result;
+  try {
+    [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: scrapeFunc,
+    });
+  } finally {
+    // 元のタブに戻す
+    if (beforeActiveId && beforeActiveId !== tab.id) {
+      try { await chrome.tabs.update(beforeActiveId, { active: true }); } catch (e) {}
+    }
+  }
   return result || [];
 }
 
@@ -1100,6 +1144,13 @@ els.startBtn.addEventListener('click', startProcessing);
 els.stopBtn.addEventListener('click', stopProcessing);
 els.resetBtn.addEventListener('click', resetProgress);
 els.applyFilterBtn.addEventListener('click', applyFilter);
+els.presetWinterBtn.addEventListener('click', () => {
+  // 既存の除外欄の内容と重複しないようにマージ
+  const cur = (els.filterEx.value || '').split(/[\s　]+/).filter(Boolean);
+  const merged = [...new Set([...cur, ...WINTER_WORDS])];
+  els.filterEx.value = merged.join(' ');
+  logMsg('除外欄に冬物ワードをセットしました。「絞込を適用」を押してください', 'info');
+});
 
 const catAllLink = $('cat-all');
 const catNoneLink = $('cat-none');
