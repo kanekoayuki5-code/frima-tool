@@ -37,7 +37,7 @@ function todayStr() {
 
 const DEFAULT_AUTO_CONFIG = {
   enabled: false,
-  time: '06:00',
+  time: '20:00',
   platforms: ['yahoo', 'mercari', 'rakuma'],
   reduceAmount: 100,
   minPrice: 300,

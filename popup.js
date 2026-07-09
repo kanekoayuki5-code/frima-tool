@@ -1160,7 +1160,7 @@ async function loadAutoConfig() {
   const { autoConfig, lastAutoRun } = await chrome.storage.local.get(['autoConfig', 'lastAutoRun']);
   const cfg = autoConfig || {};
   els.autoEnabled.checked = !!cfg.enabled;
-  els.autoTime.value = cfg.time || '06:00';
+  els.autoTime.value = cfg.time || '20:00';
   els.autoCycle.value = cfg.cycleDays || 20;
   els.autoSeason.checked = cfg.seasonAuto !== false;
   const pfs = cfg.platforms || ['yahoo', 'mercari', 'rakuma'];
@@ -1173,7 +1173,7 @@ async function loadAutoConfig() {
 async function updateAutoStatus(cfg, lastAutoRun) {
   const parts = [];
   if (cfg && cfg.enabled) {
-    parts.push(`毎日 ${cfg.time || '06:00'} に自動実行`);
+    parts.push(`毎日 ${cfg.time || '20:00'} に自動実行`);
     const alarm = await chrome.alarms.get('daily-auto-reduce');
     if (alarm) {
       const next = new Date(alarm.scheduledTime);
@@ -1203,7 +1203,7 @@ async function saveAutoConfig() {
   const platforms = [...document.querySelectorAll('.auto-pf:checked')].map((cb) => cb.value);
   const cfg = {
     enabled: els.autoEnabled.checked,
-    time: els.autoTime.value || '06:00',
+    time: els.autoTime.value || '20:00',
     platforms,
     reduceAmount: parseInt(els.reduceAmt.value) || 100,
     minPrice: parseInt(els.minPrice.value) || 300,
