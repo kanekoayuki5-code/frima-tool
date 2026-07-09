@@ -31,12 +31,18 @@ function getPlatform(id) { return PLATFORMS[id]; }
 // 季節除外ワード（popup.js と対で管理）
 const AUTO_WINTER_WORDS = [
   'ダウン', 'コート', 'ニット', 'セーター', 'フリース', 'ボア',
-  '中綿', '裏起毛', 'ウール', 'マフラー', '手袋', 'ニット帽',
+  '中綿', '裏起毛', 'ウール', 'マフラー', '手袋', 'ニット帽', 'ヌプシ',
 ];
 const AUTO_SUMMER_WORDS = [
   '半袖', 'ハーフパンツ', 'ショートパンツ', 'サンダル', 'アロハ',
   'タンクトップ', '短パン', 'ショーツ',
 ];
+// 値下げカレンダー:
+//   冬物: 9月に解禁（秋の需要期に向けサイクル開始）〜2月末まで。3〜8月は寝かせる
+//   夏物: 4月に解禁〜9月末（処分期）まで。10〜3月は寝かせる
+//   春秋物・オールシーズン（ロンT/パーカー/ジーンズ等）: 通年対象
+const WINTER_EXCLUDE_MONTHS = [3, 4, 5, 6, 7, 8];
+const SUMMER_EXCLUDE_MONTHS = [10, 11, 12, 1, 2, 3];
 
 function todayStr() {
   const d = new Date();
@@ -60,8 +66,8 @@ function buildAutoQueue(ids, titles, meta, cfg) {
   const month = new Date().getMonth() + 1;
   let seasonEx = [];
   if (cfg.seasonAuto) {
-    if ([6, 7, 8].includes(month)) seasonEx = AUTO_WINTER_WORDS;
-    if ([12, 1, 2].includes(month)) seasonEx = AUTO_SUMMER_WORDS;
+    if (WINTER_EXCLUDE_MONTHS.includes(month)) seasonEx = seasonEx.concat(AUTO_WINTER_WORDS);
+    if (SUMMER_EXCLUDE_MONTHS.includes(month)) seasonEx = seasonEx.concat(AUTO_SUMMER_WORDS);
   }
   const seasonExLower = seasonEx.map((w) => w.toLowerCase());
   const queue = [];
