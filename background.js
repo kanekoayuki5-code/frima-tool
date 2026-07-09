@@ -55,6 +55,7 @@ const DEFAULT_AUTO_CONFIG = {
   platforms: ['yahoo', 'mercari', 'rakuma'],
   reduceAmount: 100,
   minPrice: 300,
+  skipAtOrBelow: 1000,
   intervalMs: 4000,
   cycleDays: 20,
   seasonAuto: true,
@@ -164,7 +165,7 @@ async function startAutoForPlatform(platformId) {
     [`${platformId}_skipped`]: [],
     running: true,
     currentPlatform: platformId,
-    config: { reduceAmount: cfg.reduceAmount, minPrice: cfg.minPrice, intervalMs: cfg.intervalMs },
+    config: { reduceAmount: cfg.reduceAmount, minPrice: cfg.minPrice, skipAtOrBelow: cfg.skipAtOrBelow || 0, intervalMs: cfg.intervalMs },
   });
   processNext(platformId);
   return true;

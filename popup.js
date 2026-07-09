@@ -8,6 +8,7 @@ const els = {
   resetBtn: $('btn-reset'),
   reduceAmt: $('reduce-amount'),
   minPrice: $('min-price'),
+  skipBelow: $('skip-below'),
   intervalMs: $('interval-ms'),
   filterCat: $('filter-category'),
   filterKw: $('filter-keyword'),
@@ -849,6 +850,7 @@ async function startProcessing() {
   const config = {
     reduceAmount: parseInt(els.reduceAmt.value),
     minPrice: parseInt(els.minPrice.value),
+    skipAtOrBelow: parseInt(els.skipBelow.value) || 0,
     intervalMs: parseInt(els.intervalMs.value),
   };
   await chrome.storage.local.set({
@@ -952,6 +954,7 @@ async function saveAutoConfig() {
     platforms,
     reduceAmount: parseInt(els.reduceAmt.value) || 100,
     minPrice: parseInt(els.minPrice.value) || 300,
+    skipAtOrBelow: parseInt(els.skipBelow.value) || 0,
     intervalMs: Math.max(parseInt(els.intervalMs.value) || 4000, 3000),
     cycleDays: parseInt(els.autoCycle.value) || 20,
     seasonAuto: els.autoSeason.checked,

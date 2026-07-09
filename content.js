@@ -211,6 +211,16 @@ async function performReduce(platform, config) {
     return { success: false, error: '価格の取得失敗', oldPrice };
   }
 
+  // 低額商品は値下げ対象外（利益保護）
+  if (config.skipAtOrBelow && oldPrice <= config.skipAtOrBelow) {
+    return {
+      success: false,
+      skipped: true,
+      error: `¥${config.skipAtOrBelow}以下のため対象外`,
+      oldPrice,
+    };
+  }
+
   const newPrice = oldPrice - config.reduceAmount;
   if (newPrice < config.minPrice) {
     return {
