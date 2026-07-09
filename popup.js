@@ -989,6 +989,11 @@ async function copyRelistList() {
 
 els.autoSaveBtn.addEventListener('click', saveAutoConfig);
 els.relistCopyBtn.addEventListener('click', copyRelistList);
+$('btn-auto-now').addEventListener('click', async () => {
+  await saveAutoConfig(); // 現在のUI設定を保存してから実行
+  logMsg('自動値下げを今すぐ開始します（リスト取得→値下げ→LINE通知）', 'info');
+  chrome.runtime.sendMessage({ type: 'AUTO_RUN_NOW' });
+});
 
 els.applyFilterBtn.addEventListener('click', applyFilter);
 els.presetWinterBtn.addEventListener('click', () => {

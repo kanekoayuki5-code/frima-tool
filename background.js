@@ -171,10 +171,10 @@ async function startAutoForPlatform(platformId) {
   return true;
 }
 
-async function runDailyAuto() {
+async function runDailyAuto(force = false) {
   const data = await chrome.storage.local.get(['autoConfig', 'running']);
   const cfg = { ...DEFAULT_AUTO_CONFIG, ...(data.autoConfig || {}) };
-  if (!cfg.enabled) return;
+  if (!cfg.enabled && !force) return;
   if (data.running) {
     logToPopup('[自動] 手動実行中のため今日の自動値下げをスキップ', 'error');
     return;
@@ -323,11 +323,21 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-// ブラウザ起動時にアラーム復元
-chrome.runtime.onStartup.addListener(async () => {
+// アラームが消えていたら復元（拡張の再読み込み・更新でchrome.alarmsは消えるため、
+// service worker が起きるたびにチェックする）
+async function ensureAlarm() {
   const { autoConfig } = await chrome.storage.local.get(['autoConfig']);
-  if (autoConfig && autoConfig.enabled) scheduleDailyAlarm(autoConfig.time);
-});
+  if (!autoConfig || !autoConfig.enabled) return;
+  const alarm = await chrome.alarms.get('daily-auto-reduce');
+  if (!alarm) {
+    scheduleDailyAlarm(autoConfig.time);
+    console.log('daily-auto-reduce アラームを復元しました');
+  }
+}
+
+// ブラウザ起動時・拡張更新時・SW起動時にアラーム復元
+chrome.runtime.onStartup.addListener(ensureAlarm);
+ensureAlarm();
 
 function broadcast(msg) {
   chrome.runtime.sendMessage(msg).catch(() => {});
@@ -443,6 +453,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === 'STOP') {
       await chrome.storage.local.set({ running: false });
+      return;
+    }
+    if (msg.type === 'AUTO_RUN_NOW') {
+      logToPopup('[自動] 手動トリガーで自動値下げを開始します', 'info');
+      runDailyAuto(true);
       return;
     }
     if (msg.type === 'CONTENT_RESULT') {
