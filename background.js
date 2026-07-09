@@ -49,6 +49,70 @@ function todayStr() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// ===== Service Worker キープアライブ =====
+// MV3のSWはイベントが無いと約30秒で停止される。メルカリ等のリスト取得は
+// 数分間の長いawaitになるため、その間20秒ごとにAPIを叩いて延命する。
+let keepAliveTimer = null;
+let runnerActive = false; // このSWインスタンスが自動実行の実行主体か
+
+function startKeepAlive() {
+  if (keepAliveTimer) return;
+  keepAliveTimer = setInterval(async () => {
+    chrome.runtime.getPlatformInfo(() => {}); // 延命用のAPIコール
+    if (runnerActive) {
+      // 実行主体はハートビートを更新（停止検知用）
+      const { autoRun } = await chrome.storage.local.get(['autoRun']);
+      if (autoRun && autoRun.active) {
+        autoRun.hb = Date.now();
+        await chrome.storage.local.set({ autoRun });
+      } else {
+        stopKeepAlive();
+      }
+    }
+  }, 20000);
+}
+
+function stopKeepAlive() {
+  if (keepAliveTimer) {
+    clearInterval(keepAliveTimer);
+    keepAliveTimer = null;
+  }
+  runnerActive = false;
+}
+
+// SWが再起動した時、自動実行が中断されたままなら再開する
+// （ハートビートが2分以上止まっていたら前のSWは死んだと判断）
+async function watchAutoStall() {
+  const { autoRun } = await chrome.storage.local.get(['autoRun']);
+  if (!autoRun || !autoRun.active) {
+    if (!runnerActive) stopKeepAlive();
+    return;
+  }
+  if (!runnerActive && Date.now() - (autoRun.hb || 0) > 120000) {
+    logToPopup('[自動] 中断を検知したため再開します', 'info');
+    runnerActive = true;
+    await chrome.storage.local.set({ running: false, currentItemId: null });
+    const remaining = [autoRun.current, ...(autoRun.remaining || [])].filter(Boolean);
+    await chrome.storage.local.set({
+      autoRun: { ...autoRun, remaining, current: null, hb: Date.now() },
+    });
+    await advanceAutoRun();
+    return;
+  }
+  setTimeout(watchAutoStall, 30000);
+}
+
+// SW起動時: 自動実行が中断状態なら監視開始
+(async () => {
+  try {
+    const { autoRun } = await chrome.storage.local.get(['autoRun']);
+    if (autoRun && autoRun.active) {
+      startKeepAlive();
+      watchAutoStall();
+    }
+  } catch (e) {}
+})();
+
 const DEFAULT_AUTO_CONFIG = {
   enabled: false,
   time: '20:00',
@@ -179,8 +243,17 @@ async function runDailyAuto(force = false) {
     logToPopup('[自動] 手動実行中のため今日の自動値下げをスキップ', 'error');
     return;
   }
+  runnerActive = true;
+  startKeepAlive();
   await chrome.storage.local.set({
-    autoRun: { active: true, remaining: [...cfg.platforms], results: {}, date: todayStr() },
+    autoRun: {
+      active: true,
+      remaining: [...cfg.platforms],
+      current: null,
+      results: {},
+      date: todayStr(),
+      hb: Date.now(),
+    },
   });
   await advanceAutoRun();
 }
@@ -193,15 +266,19 @@ async function advanceAutoRun() {
   const remaining = [...(ar.remaining || [])];
   while (remaining.length > 0) {
     const pid = remaining.shift();
-    await chrome.storage.local.set({ autoRun: { ...ar, remaining } });
+    // current に処理中プラットフォームを記録（SW死亡時の再開用）
+    await chrome.storage.local.set({
+      autoRun: { ...ar, remaining, current: pid, hb: Date.now() },
+    });
     const started = await startAutoForPlatform(pid);
     if (started) return; // 完了時に processNext 側から再度 advanceAutoRun が呼ばれる
   }
   // 全プラットフォーム終了
   await chrome.storage.local.set({
-    autoRun: { ...ar, active: false, remaining: [] },
+    autoRun: { ...ar, active: false, remaining: [], current: null },
     lastAutoRun: { date: ar.date, finishedAt: new Date().toISOString(), results: ar.results || {} },
   });
+  stopKeepAlive();
   logToPopup('✅ [自動] 本日の自動値下げが完了しました', 'success');
   // LINEに結果と再出品推奨URLを送信
   await sendAutoRunReport(ar);
