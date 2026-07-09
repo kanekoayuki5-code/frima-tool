@@ -5,7 +5,8 @@ try {
   importScripts(
     'platforms/yahoo.js',
     'platforms/mercari.js',
-    'platforms/rakuma.js'
+    'platforms/rakuma.js',
+    'scrapers.js'
   );
 } catch (e) {
   console.error('platform load failed', e);
@@ -85,6 +86,35 @@ function buildAutoQueue(ids, titles, meta, cfg) {
 }
 
 async function startAutoForPlatform(platformId) {
+  // Step 1: 商品リストを自動取得（新規出品を取り込み・売れた商品を除外）
+  try {
+    logToPopup(`[自動] ${platformId}: 商品リスト取得中...`, 'info', platformId);
+    const items = await autoFetchPlatformItems(
+      platformId,
+      (t) => logToPopup(`[自動] ${t}`, 'info', platformId)
+    );
+    if (items.length > 0) {
+      const prevData = await chrome.storage.local.get([`${platformId}_titles`]);
+      const prevTitles = prevData[`${platformId}_titles`] || {};
+      const newIds = items.map((it) => it.id);
+      const newTitles = {};
+      for (const it of items) {
+        // 新規取得でタイトルが取れなかったIDは前回のタイトルを引き継ぐ
+        newTitles[it.id] = it.title || prevTitles[it.id] || '';
+      }
+      await chrome.storage.local.set({
+        [`${platformId}_allItemIds`]: newIds,
+        [`${platformId}_titles`]: newTitles,
+      });
+      logToPopup(`[自動] ${platformId}: リスト更新 ${newIds.length}件`, 'success', platformId);
+    } else {
+      logToPopup(`[自動] ${platformId}: リスト取得0件→前回のリストを使用`, 'error', platformId);
+    }
+  } catch (e) {
+    logToPopup(`[自動] ${platformId}: リスト取得失敗(${e.message})→前回のリストを使用`, 'error', platformId);
+  }
+
+  // Step 2: サイクル・季節ルールを適用してキュー構築
   const data = await chrome.storage.local.get([
     `${platformId}_allItemIds`, `${platformId}_titles`, `${platformId}_meta`, 'autoConfig',
   ]);
@@ -94,8 +124,18 @@ async function startAutoForPlatform(platformId) {
   const meta = data[`${platformId}_meta`] || {};
 
   if (ids.length === 0) {
-    logToPopup(`[自動] ${platformId}: 商品リスト未取得のためスキップ（ポップアップで取得してください）`, 'error', platformId);
+    logToPopup(`[自動] ${platformId}: 商品リストが空のためスキップ`, 'error', platformId);
     return false;
+  }
+
+  // 売れた・削除された商品のサイクル記録を掃除（リストに無いIDのmetaを削除）
+  const idSet = new Set(ids);
+  let pruned = 0;
+  for (const key of Object.keys(meta)) {
+    if (!idSet.has(key)) { delete meta[key]; pruned++; }
+  }
+  if (pruned > 0) {
+    await chrome.storage.local.set({ [`${platformId}_meta`]: meta });
   }
 
   const { queue, relist, seasonSkip, doneToday } = buildAutoQueue(ids, titles, meta, cfg);
