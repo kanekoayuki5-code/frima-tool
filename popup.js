@@ -14,6 +14,14 @@ const els = {
   filterEx: $('filter-exclude'),
   presetWinterBtn: $('btn-preset-winter'),
   applyFilterBtn: $('btn-apply-filter'),
+  autoEnabled: $('auto-enabled'),
+  autoTime: $('auto-time'),
+  autoCycle: $('auto-cycle'),
+  autoSeason: $('auto-season'),
+  autoSaveBtn: $('btn-auto-save'),
+  autoStatus: $('auto-status'),
+  relistCopyBtn: $('btn-relist-copy'),
+  relistMeta: $('relist-meta'),
   filterMeta: $('filter-meta'),
   listMeta: $('list-meta'),
   progress: $('progress'),
@@ -361,6 +369,9 @@ async function switchPlatform(platformId) {
   applyTheme(platformId);
   els.log.innerHTML = '';
   await refreshUI();
+  // タブ切替時に再出品推奨リストの表示も更新
+  const { autoConfig, lastAutoRun } = await chrome.storage.local.get(['autoConfig', 'lastAutoRun']);
+  await updateAutoStatus(autoConfig || {}, lastAutoRun);
   const s = await getState();
   if (s.processed.length > 0 || s.failed.length > 0) {
     logMsg(`前回処理: 成功${s.processed.length} / 失敗${s.failed.length} / スキップ${s.skipped.length}`, 'info');
@@ -1143,6 +1154,94 @@ els.fetchBtn.addEventListener('click', fetchItemList);
 els.startBtn.addEventListener('click', startProcessing);
 els.stopBtn.addEventListener('click', stopProcessing);
 els.resetBtn.addEventListener('click', resetProgress);
+// ===== 自動値下げ設定 =====
+
+async function loadAutoConfig() {
+  const { autoConfig, lastAutoRun } = await chrome.storage.local.get(['autoConfig', 'lastAutoRun']);
+  const cfg = autoConfig || {};
+  els.autoEnabled.checked = !!cfg.enabled;
+  els.autoTime.value = cfg.time || '06:00';
+  els.autoCycle.value = cfg.cycleDays || 20;
+  els.autoSeason.checked = cfg.seasonAuto !== false;
+  const pfs = cfg.platforms || ['yahoo', 'mercari', 'rakuma'];
+  document.querySelectorAll('.auto-pf').forEach((cb) => {
+    cb.checked = pfs.includes(cb.value);
+  });
+  await updateAutoStatus(cfg, lastAutoRun);
+}
+
+async function updateAutoStatus(cfg, lastAutoRun) {
+  const parts = [];
+  if (cfg && cfg.enabled) {
+    parts.push(`毎日 ${cfg.time || '06:00'} に自動実行`);
+    const alarm = await chrome.alarms.get('daily-auto-reduce');
+    if (alarm) {
+      const next = new Date(alarm.scheduledTime);
+      parts.push(`次回: ${next.getMonth() + 1}/${next.getDate()} ${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`);
+    }
+  } else {
+    parts.push('自動実行: オフ');
+  }
+  if (lastAutoRun && lastAutoRun.date) {
+    const r = lastAutoRun.results || {};
+    const summary = Object.entries(r)
+      .map(([pid, v]) => `${PLATFORMS[pid]?.name || pid}: 成${v.ok}/失${v.fail}/ス${v.skip}`)
+      .join('、');
+    parts.push(`前回(${lastAutoRun.date}): ${summary || '対象なし'}`);
+  }
+  els.autoStatus.textContent = parts.join(' ／ ');
+
+  // 再出品推奨（現在タブのプラットフォーム）
+  const relistData = await chrome.storage.local.get([`${currentPlatformId}_relist`]);
+  const relist = relistData[`${currentPlatformId}_relist`] || [];
+  els.relistMeta.textContent = relist.length > 0
+    ? `サイクル満了（再出品推奨）: ${relist.length}件`
+    : '再出品推奨: なし';
+}
+
+async function saveAutoConfig() {
+  const platforms = [...document.querySelectorAll('.auto-pf:checked')].map((cb) => cb.value);
+  const cfg = {
+    enabled: els.autoEnabled.checked,
+    time: els.autoTime.value || '06:00',
+    platforms,
+    reduceAmount: parseInt(els.reduceAmt.value) || 100,
+    minPrice: parseInt(els.minPrice.value) || 300,
+    intervalMs: Math.max(parseInt(els.intervalMs.value) || 4000, 3000),
+    cycleDays: parseInt(els.autoCycle.value) || 20,
+    seasonAuto: els.autoSeason.checked,
+  };
+  await chrome.storage.local.set({ autoConfig: cfg });
+  logMsg(
+    cfg.enabled
+      ? `自動値下げON: 毎日${cfg.time} -¥${cfg.reduceAmount} ${cfg.platforms.join('/')} サイクル${cfg.cycleDays}日`
+      : '自動値下げをOFFにしました',
+    'success'
+  );
+  // アラーム反映を待ってからステータス更新
+  setTimeout(async () => {
+    const { autoConfig, lastAutoRun } = await chrome.storage.local.get(['autoConfig', 'lastAutoRun']);
+    await updateAutoStatus(autoConfig, lastAutoRun);
+  }, 300);
+}
+
+async function copyRelistList() {
+  const relistData = await chrome.storage.local.get([`${currentPlatformId}_relist`]);
+  const relist = relistData[`${currentPlatformId}_relist`] || [];
+  if (relist.length === 0) {
+    logMsg('再出品推奨リストは空です', 'info');
+    return;
+  }
+  const text = relist
+    .map((r) => `${r.id}\t${r.title || '(タイトル不明)'}\t値下げ${r.n}回`)
+    .join('\n');
+  await navigator.clipboard.writeText(text);
+  logMsg(`${relist.length}件をクリップボードにコピーしました`, 'success');
+}
+
+els.autoSaveBtn.addEventListener('click', saveAutoConfig);
+els.relistCopyBtn.addEventListener('click', copyRelistList);
+
 els.applyFilterBtn.addEventListener('click', applyFilter);
 els.presetWinterBtn.addEventListener('click', () => {
   // 既存の除外欄の内容と重複しないようにマージ
@@ -1164,6 +1263,7 @@ document.querySelectorAll('.tab').forEach((tab) => {
 (async () => {
   buildCategoryDropdown();
   applyTheme(currentPlatformId);
+  await loadAutoConfig();
   await refreshUI();
   const s = await getState();
   if (s.processed.length > 0 || s.failed.length > 0) {

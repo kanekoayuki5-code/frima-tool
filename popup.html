@@ -90,6 +90,35 @@
   </section>
 
   <section class="card">
+    <h2>5. 毎日自動値下げ</h2>
+    <div class="row">
+      <label><input type="checkbox" id="auto-enabled"> 有効にする</label>
+      <label>時刻：
+        <input type="time" id="auto-time" value="06:00">
+      </label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" class="auto-pf" value="yahoo" checked> ヤフ</label>
+      <label><input type="checkbox" class="auto-pf" value="mercari" checked> メル</label>
+      <label><input type="checkbox" class="auto-pf" value="rakuma" checked> ラクマ</label>
+    </div>
+    <div class="row">
+      <label>サイクル：
+        <input type="number" id="auto-cycle" value="20" min="1" max="60" style="width:55px">日
+      </label>
+      <label><input type="checkbox" id="auto-season" checked> 季節除外</label>
+    </div>
+    <div class="row">
+      <button id="btn-auto-save" class="primary">自動値下げ設定を保存</button>
+    </div>
+    <div class="meta" id="auto-status">未設定</div>
+    <div class="row">
+      <button id="btn-relist-copy" class="secondary">再出品推奨リストをコピー</button>
+    </div>
+    <div class="meta" id="relist-meta"></div>
+  </section>
+
+  <section class="card">
     <h2>進捗</h2>
     <progress id="progress" value="0" max="100"></progress>
     <div class="meta" id="progress-text">0 / 0</div>

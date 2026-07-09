@@ -18,6 +18,187 @@ const PLATFORMS = {};
 
 function getPlatform(id) { return PLATFORMS[id]; }
 
+// ===== 自動値下げ（毎日実行）=====
+
+// 季節除外ワード（popup.js と対で管理）
+const AUTO_WINTER_WORDS = [
+  'ダウン', 'コート', 'ニット', 'セーター', 'フリース', 'ボア',
+  '中綿', '裏起毛', 'ウール', 'マフラー', '手袋', 'ニット帽',
+];
+const AUTO_SUMMER_WORDS = [
+  '半袖', 'ハーフパンツ', 'ショートパンツ', 'サンダル', 'アロハ',
+  'タンクトップ', '短パン', 'ショーツ',
+];
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const DEFAULT_AUTO_CONFIG = {
+  enabled: false,
+  time: '06:00',
+  platforms: ['yahoo', 'mercari', 'rakuma'],
+  reduceAmount: 100,
+  minPrice: 300,
+  intervalMs: 4000,
+  cycleDays: 20,
+  seasonAuto: true,
+};
+
+// 保存済みリスト＋サイクル状態＋季節ルールから今日のキューを作る
+function buildAutoQueue(ids, titles, meta, cfg) {
+  const today = todayStr();
+  const month = new Date().getMonth() + 1;
+  let seasonEx = [];
+  if (cfg.seasonAuto) {
+    if ([6, 7, 8].includes(month)) seasonEx = AUTO_WINTER_WORDS;
+    if ([12, 1, 2].includes(month)) seasonEx = AUTO_SUMMER_WORDS;
+  }
+  const seasonExLower = seasonEx.map((w) => w.toLowerCase());
+  const queue = [];
+  const relist = [];
+  let seasonSkip = 0;
+  let doneToday = 0;
+  for (const id of ids) {
+    const m = meta[id];
+    // サイクル満了 → 再出品推奨
+    if ((m?.n || 0) >= cfg.cycleDays) {
+      relist.push({ id, title: titles[id] || '', n: m.n, total: m.n * cfg.reduceAmount });
+      continue;
+    }
+    // 今日すでに値下げ済み（手動含む）はスキップ
+    if (m?.last === today) { doneToday++; continue; }
+    // 季節除外
+    const t = (titles[id] || '').toLowerCase();
+    if (t && seasonExLower.some((w) => t.includes(w))) { seasonSkip++; continue; }
+    queue.push(id);
+  }
+  return { queue, relist, seasonSkip, doneToday };
+}
+
+async function startAutoForPlatform(platformId) {
+  const data = await chrome.storage.local.get([
+    `${platformId}_allItemIds`, `${platformId}_titles`, `${platformId}_meta`, 'autoConfig',
+  ]);
+  const cfg = { ...DEFAULT_AUTO_CONFIG, ...(data.autoConfig || {}) };
+  const ids = data[`${platformId}_allItemIds`] || [];
+  const titles = data[`${platformId}_titles`] || {};
+  const meta = data[`${platformId}_meta`] || {};
+
+  if (ids.length === 0) {
+    logToPopup(`[自動] ${platformId}: 商品リスト未取得のためスキップ（ポップアップで取得してください）`, 'error', platformId);
+    return false;
+  }
+
+  const { queue, relist, seasonSkip, doneToday } = buildAutoQueue(ids, titles, meta, cfg);
+  await chrome.storage.local.set({ [`${platformId}_relist`]: relist });
+
+  if (queue.length === 0) {
+    logToPopup(`[自動] ${platformId}: 対象0件（済${doneToday}/季節除外${seasonSkip}/満了${relist.length}）`, 'info', platformId);
+    return false;
+  }
+
+  logToPopup(
+    `[自動] ${platformId}: ${queue.length}件を値下げ開始（季節除外${seasonSkip}件・サイクル満了${relist.length}件）`,
+    'info', platformId
+  );
+  await chrome.storage.local.set({
+    [`${platformId}_itemIds`]: queue,
+    [`${platformId}_queue`]: [...queue],
+    [`${platformId}_processed`]: [],
+    [`${platformId}_failed`]: [],
+    [`${platformId}_skipped`]: [],
+    running: true,
+    currentPlatform: platformId,
+    config: { reduceAmount: cfg.reduceAmount, minPrice: cfg.minPrice, intervalMs: cfg.intervalMs },
+  });
+  processNext(platformId);
+  return true;
+}
+
+async function runDailyAuto() {
+  const data = await chrome.storage.local.get(['autoConfig', 'running']);
+  const cfg = { ...DEFAULT_AUTO_CONFIG, ...(data.autoConfig || {}) };
+  if (!cfg.enabled) return;
+  if (data.running) {
+    logToPopup('[自動] 手動実行中のため今日の自動値下げをスキップ', 'error');
+    return;
+  }
+  await chrome.storage.local.set({
+    autoRun: { active: true, remaining: [...cfg.platforms], results: {}, date: todayStr() },
+  });
+  await advanceAutoRun();
+}
+
+// 次のプラットフォームへ進む（全部終わったらサマリ保存）
+async function advanceAutoRun() {
+  const data = await chrome.storage.local.get(['autoRun']);
+  const ar = data.autoRun;
+  if (!ar || !ar.active) return;
+  const remaining = [...(ar.remaining || [])];
+  while (remaining.length > 0) {
+    const pid = remaining.shift();
+    await chrome.storage.local.set({ autoRun: { ...ar, remaining } });
+    const started = await startAutoForPlatform(pid);
+    if (started) return; // 完了時に processNext 側から再度 advanceAutoRun が呼ばれる
+  }
+  // 全プラットフォーム終了
+  await chrome.storage.local.set({
+    autoRun: { ...ar, active: false, remaining: [] },
+    lastAutoRun: { date: ar.date, finishedAt: new Date().toISOString(), results: ar.results || {} },
+  });
+  logToPopup('✅ [自動] 本日の自動値下げが完了しました', 'success');
+}
+
+// 自動実行中のプラットフォームが完了した時に呼ぶ
+async function onPlatformFinished(platformId) {
+  const data = await chrome.storage.local.get([
+    'autoRun', `${platformId}_processed`, `${platformId}_failed`, `${platformId}_skipped`,
+  ]);
+  const ar = data.autoRun;
+  if (!ar || !ar.active) return;
+  ar.results = ar.results || {};
+  ar.results[platformId] = {
+    ok: (data[`${platformId}_processed`] || []).length,
+    fail: (data[`${platformId}_failed`] || []).length,
+    skip: (data[`${platformId}_skipped`] || []).length,
+  };
+  await chrome.storage.local.set({ autoRun: ar });
+  await advanceAutoRun();
+}
+
+// アラーム登録
+function scheduleDailyAlarm(timeStr) {
+  const [h, mnt] = (timeStr || '06:00').split(':').map(Number);
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(h, mnt || 0, 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 1);
+  chrome.alarms.create('daily-auto-reduce', { when: next.getTime(), periodInMinutes: 1440 });
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'daily-auto-reduce') runDailyAuto();
+});
+
+// 設定変更を監視してアラームを張り直す
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.autoConfig) return;
+  const cfg = changes.autoConfig.newValue;
+  if (cfg && cfg.enabled) {
+    scheduleDailyAlarm(cfg.time);
+  } else {
+    chrome.alarms.clear('daily-auto-reduce');
+  }
+});
+
+// ブラウザ起動時にアラーム復元
+chrome.runtime.onStartup.addListener(async () => {
+  const { autoConfig } = await chrome.storage.local.get(['autoConfig']);
+  if (autoConfig && autoConfig.enabled) scheduleDailyAlarm(autoConfig.time);
+});
+
 function broadcast(msg) {
   chrome.runtime.sendMessage(msg).catch(() => {});
 }
@@ -81,6 +262,8 @@ async function processNext(platformId) {
       platformId
     );
     notifyProgress();
+    // 自動実行中なら次のプラットフォームへ
+    onPlatformFinished(platformId);
     return;
   }
 
@@ -147,6 +330,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (success) {
         updates[`${platformId}_processed`] = [...(s.processed || []), { itemId, oldPrice, newPrice }];
         logToPopup(`✓ ${itemId} ¥${oldPrice} → ¥${newPrice}`, 'success', platformId);
+        // サイクル管理: 値下げ回数と日付を記録（手動・自動共通）
+        const metaData = await chrome.storage.local.get([`${platformId}_meta`]);
+        const meta = metaData[`${platformId}_meta`] || {};
+        const prev = meta[itemId] || {};
+        meta[itemId] = {
+          sp: prev.sp || (oldPrice > 0 ? oldPrice : undefined), // 開始価格
+          sd: prev.sd || todayStr(),                            // 開始日
+          n: (prev.n || 0) + 1,                                 // 値下げ回数
+          last: todayStr(),                                     // 最終値下げ日
+        };
+        updates[`${platformId}_meta`] = meta;
       } else {
         updates[`${platformId}_failed`] = [...(s.failed || []), { itemId, error, oldPrice }];
         logToPopup(`✗ ${itemId} 失敗: ${error}`, 'error', platformId);
@@ -207,6 +401,17 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
           ...processed,
           { itemId: s.currentItemId, oldPrice: 0, newPrice: 0, viaFailsafe: true },
         ];
+        // サイクル記録（フェイルセーフ経由でも1回とカウント）
+        const metaData = await chrome.storage.local.get([`${platformId}_meta`]);
+        const meta = metaData[`${platformId}_meta`] || {};
+        const prevMeta = meta[s.currentItemId] || {};
+        meta[s.currentItemId] = {
+          sp: prevMeta.sp,
+          sd: prevMeta.sd || todayStr(),
+          n: (prevMeta.n || 0) + 1,
+          last: todayStr(),
+        };
+        updates[`${platformId}_meta`] = meta;
         await chrome.storage.local.set(updates);
         logToPopup(`✓ ${s.currentItemId} 完了（フェイルセーフ検知）`, 'success', platformId);
         broadcast({ type: 'PROGRESS' });
