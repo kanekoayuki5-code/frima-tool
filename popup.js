@@ -376,6 +376,13 @@ async function switchPlatform(platformId) {
   const s = await getState();
   if (s.processed.length > 0 || s.failed.length > 0) {
     logMsg(`前回処理: 成功${s.processed.length} / 失敗${s.failed.length} / スキップ${s.skipped.length}`, 'info');
+    // 失敗・スキップの理由を表示（最大10件）
+    for (const f of (s.failed || []).slice(0, 10)) {
+      logMsg(`✗ ${f.itemId} ${f.error || '理由不明'}`, 'error');
+    }
+    for (const sk of (s.skipped || []).slice(0, 5)) {
+      logMsg(`⏭ ${sk.itemId} ${sk.reason || ''}`, 'skip');
+    }
   }
 }
 
@@ -1021,5 +1028,12 @@ document.querySelectorAll('.tab').forEach((tab) => {
   const s = await getState();
   if (s.processed.length > 0 || s.failed.length > 0) {
     logMsg(`前回処理: 成功${s.processed.length} / 失敗${s.failed.length} / スキップ${s.skipped.length}`, 'info');
+    // 失敗・スキップの理由を表示（最大10件）
+    for (const f of (s.failed || []).slice(0, 10)) {
+      logMsg(`✗ ${f.itemId} ${f.error || '理由不明'}`, 'error');
+    }
+    for (const sk of (s.skipped || []).slice(0, 5)) {
+      logMsg(`⏭ ${sk.itemId} ${sk.reason || ''}`, 'skip');
+    }
   }
 })();

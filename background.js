@@ -329,6 +329,24 @@ async function sendAutoRunReport(ar) {
     if (v.ok + v.fail + v.skip > 0) anyResult = true;
   }
 
+  // 失敗の理由を添付（各サービス最大5件）
+  const failKeys = ['yahoo_failed', 'mercari_failed', 'rakuma_failed'];
+  const failData = await chrome.storage.local.get(failKeys);
+  const failLines = [];
+  for (const pid of ['yahoo', 'mercari', 'rakuma']) {
+    const failed = failData[`${pid}_failed`] || [];
+    if (failed.length === 0) continue;
+    failLines.push(`▼${names[pid]}の失敗 ${failed.length}件`);
+    for (const f of failed.slice(0, 5)) {
+      failLines.push(`${f.itemId}: ${(f.error || '理由不明').slice(0, 40)}`);
+    }
+    if (failed.length > 5) failLines.push(`…他${failed.length - 5}件`);
+  }
+  if (failLines.length > 0) {
+    lines.push('');
+    lines.push(...failLines);
+  }
+
   // 再出品推奨（サイクル満了）をURL付きで
   const relistKeys = ['yahoo_relist', 'mercari_relist', 'rakuma_relist'];
   const relistData = await chrome.storage.local.get(relistKeys);
