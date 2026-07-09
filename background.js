@@ -11,6 +11,13 @@ try {
   console.error('platform load failed', e);
 }
 
+// LINE通知設定（ローカル専用ファイル・無ければ通知なしで動作）
+try {
+  importScripts('line_config.local.js');
+} catch (e) {
+  console.log('LINE config not found — LINE通知はスキップされます');
+}
+
 const PLATFORMS = {};
 [self.__YahooPlatform, self.__MercariPlatform, self.__RakumaPlatform]
   .filter(Boolean)
@@ -149,6 +156,82 @@ async function advanceAutoRun() {
     lastAutoRun: { date: ar.date, finishedAt: new Date().toISOString(), results: ar.results || {} },
   });
   logToPopup('✅ [自動] 本日の自動値下げが完了しました', 'success');
+  // LINEに結果と再出品推奨URLを送信
+  await sendAutoRunReport(ar);
+}
+
+// 商品ページURL（スマホでそのまま開ける）
+function buildItemUrl(platformId, itemId) {
+  const map = {
+    yahoo: `https://paypayfleamarket.yahoo.co.jp/item/${itemId}`,
+    mercari: `https://jp.mercari.com/item/${itemId}`,
+    rakuma: `https://item.fril.jp/${itemId}`,
+  };
+  return map[platformId] || itemId;
+}
+
+// LINE push送信
+async function sendLineMessage(text) {
+  const cfg = self.__LINE_CONFIG;
+  if (!cfg || !cfg.token || !cfg.to) return false;
+  try {
+    const res = await fetch('https://api.line.me/v2/bot/message/push', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.token}`,
+      },
+      body: JSON.stringify({
+        to: cfg.to,
+        messages: [{ type: 'text', text: text.slice(0, 4900) }],
+      }),
+    });
+    return res.ok;
+  } catch (e) {
+    console.error('LINE送信失敗', e);
+    return false;
+  }
+}
+
+// 自動実行完了後のLINEレポート（結果サマリ＋再出品推奨URL）
+async function sendAutoRunReport(ar) {
+  const names = { yahoo: 'ヤフ', mercari: 'メル', rakuma: 'ラクマ' };
+  const lines = [`🏷 自動値下げ完了 (${ar.date})`];
+
+  const results = ar.results || {};
+  let anyResult = false;
+  for (const [pid, v] of Object.entries(results)) {
+    lines.push(`${names[pid] || pid}: 成功${v.ok} 失敗${v.fail} スキップ${v.skip}`);
+    if (v.ok + v.fail + v.skip > 0) anyResult = true;
+  }
+
+  // 再出品推奨（サイクル満了）をURL付きで
+  const relistKeys = ['yahoo_relist', 'mercari_relist', 'rakuma_relist'];
+  const relistData = await chrome.storage.local.get(relistKeys);
+  let relistTotal = 0;
+  const relistLines = [];
+  for (const pid of ['yahoo', 'mercari', 'rakuma']) {
+    const relist = relistData[`${pid}_relist`] || [];
+    if (relist.length === 0) continue;
+    relistTotal += relist.length;
+    relistLines.push(`▼${names[pid]} ${relist.length}件`);
+    // 1通に収めるため各サービス最大10件
+    for (const r of relist.slice(0, 10)) {
+      const title = (r.title || '').slice(0, 25);
+      relistLines.push(`${title}`);
+      relistLines.push(buildItemUrl(pid, r.id));
+    }
+    if (relist.length > 10) relistLines.push(`…他${relist.length - 10}件（ツールでコピー可）`);
+  }
+
+  if (relistTotal > 0) {
+    lines.push('');
+    lines.push(`📦 サイクル満了・再出品推奨 ${relistTotal}件`);
+    lines.push(...relistLines);
+  }
+
+  if (!anyResult && relistTotal === 0) return; // 何もなければ通知しない
+  await sendLineMessage(lines.join('\n'));
 }
 
 // 自動実行中のプラットフォームが完了した時に呼ぶ
