@@ -68,6 +68,8 @@ function startKeepAlive() {
       } else {
         stopKeepAlive();
       }
+      // 1商品で固まっていないか監視（エラーダイアログ・離脱確認等で停止するケース）
+      await checkItemStall();
     }
   }, 20000);
 }
@@ -78,6 +80,46 @@ function stopKeepAlive() {
     keepAliveTimer = null;
   }
   runnerActive = false;
+}
+
+// 1商品の処理が2分以上進まない場合、失敗扱いにしてタブを閉じ、次の商品へ進む。
+// メルカリのエラーモーダルや「サイトを離れますか？」ダイアログで
+// タブが固まり、ユーザーがボタンを押すまで止まる問題への自動復旧。
+const ITEM_STALL_MS = 120000;
+
+async function checkItemStall() {
+  const st = await chrome.storage.local.get([
+    'running', 'currentItemId', 'currentTabId', 'currentPlatform', 'lastProgressAt',
+  ]);
+  if (!st.running || !st.currentItemId) return;
+  if (Date.now() - (st.lastProgressAt || 0) < ITEM_STALL_MS) return;
+
+  const pid = st.currentPlatform;
+  const itemId = st.currentItemId;
+  logToPopup(`⚠ ${itemId} 2分間応答なし（エラーダイアログ等の可能性）→ 失敗扱いで次へ進みます`, 'error', pid);
+
+  const s = await getPlatformState(pid);
+  if (s.queue.includes(itemId)) {
+    const updates = {};
+    updates[`${pid}_queue`] = s.queue.filter((id) => id !== itemId);
+    updates[`${pid}_failed`] = [
+      ...(s.failed || []),
+      { itemId, error: 'タイムアウト（エラーダイアログ等で停止）' },
+    ];
+    await chrome.storage.local.set(updates);
+  }
+
+  // 固まったタブは閉じる（ダイアログごと消える）。次はまっさらなタブで進む
+  if (st.currentTabId) {
+    try { await chrome.tabs.remove(st.currentTabId); } catch (e) {}
+  }
+  await chrome.storage.local.set({
+    currentTabId: null,
+    currentItemId: null,
+    lastProgressAt: Date.now(),
+  });
+  notifyProgress();
+  setTimeout(() => processNext(pid), 2000);
 }
 
 // SWが再起動した時、自動実行が中断されたままなら再開する
@@ -533,7 +575,7 @@ async function processNext(platformId) {
     }
   }
 
-  await chrome.storage.local.set({ currentTabId: tab.id });
+  await chrome.storage.local.set({ currentTabId: tab.id, lastProgressAt: Date.now() });
   await chrome.tabs.update(tab.id, { url: editUrl, active: true });
   logToPopup(`▶ ${nextId} 処理開始`, 'info', platformId);
 }
@@ -556,6 +598,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
     if (msg.type === 'CONTENT_RESULT') {
+      await chrome.storage.local.set({ lastProgressAt: Date.now() });
       const { itemId, platformId, success, oldPrice, newPrice, error, skipped } = msg;
       const s = await getPlatformState(platformId);
       // 既にキューから取り除かれている = 重複処理防止
