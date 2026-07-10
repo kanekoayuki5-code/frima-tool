@@ -550,6 +550,7 @@ async function processNext(platformId) {
   const editUrl = platform.buildEditUrl(nextId);
 
   // 既存タブを再利用、なければ新規作成
+  const { tabUseCount = 0 } = await chrome.storage.local.get(['tabUseCount']);
   let tab;
   if (s.currentTabId) {
     try {
@@ -558,24 +559,32 @@ async function processNext(platformId) {
       tab = null;
     }
   }
-  if (!tab) {
-    const platformDomainMap = {
-      yahoo: 'paypayfleamarket.yahoo.co.jp',
-      mercari: 'jp.mercari.com',
-      rakuma: 'fril.jp',
-    };
-    const domain = platformDomainMap[platformId];
-    const allTabs = await chrome.tabs.query({ url: `https://${domain}/*` });
-    if (allTabs.length > 0) {
-      tab = allTabs[0];
-    } else {
-      tab = await chrome.tabs.create({ url: editUrl });
-      await chrome.storage.local.set({ currentTabId: tab.id });
-      return;
-    }
+
+  // メモリ肥大によるタブクラッシュ（エラーコード5）対策:
+  // 15件処理するごとにタブを閉じて新品に作り直す
+  if (tab && tabUseCount >= 15) {
+    logToPopup('🔄 タブをリフレッシュ（メモリ対策）', 'info', platformId);
+    try { await chrome.tabs.remove(tab.id); } catch (e) {}
+    tab = null;
+    await chrome.storage.local.set({ tabUseCount: 0 });
   }
 
-  await chrome.storage.local.set({ currentTabId: tab.id, lastProgressAt: Date.now() });
+  if (!tab) {
+    tab = await chrome.tabs.create({ url: editUrl, active: true });
+    await chrome.storage.local.set({
+      currentTabId: tab.id,
+      lastProgressAt: Date.now(),
+      tabUseCount: 1,
+    });
+    logToPopup(`▶ ${nextId} 処理開始（新規タブ）`, 'info', platformId);
+    return;
+  }
+
+  await chrome.storage.local.set({
+    currentTabId: tab.id,
+    lastProgressAt: Date.now(),
+    tabUseCount: tabUseCount + 1,
+  });
   await chrome.tabs.update(tab.id, { url: editUrl, active: true });
   logToPopup(`▶ ${nextId} 処理開始`, 'info', platformId);
 }
