@@ -6,13 +6,13 @@ const MercariPlatform = {
   color: '#ff0211',
 
   isEditPage(url) {
-    // メルカリの編集ページ: /sell/edit/m{id} or /sell/{id}/edit
-    return /jp\.mercari\.com\/sell\/edit\/(m\d+)/.test(url);
+    // メルカリの編集ページ: /sell/edit/m{id} または /sell/m{id}/edit
+    return /jp\.mercari\.com\/sell\/(?:edit\/(m\d+)|(m\d+)\/edit)/.test(url);
   },
 
   extractItemId(url) {
-    const m = url.match(/jp\.mercari\.com\/sell\/edit\/(m\d+)/);
-    return m ? m[1] : null;
+    const m = url.match(/jp\.mercari\.com\/sell\/(?:edit\/(m\d+)|(m\d+)\/edit)/);
+    return m ? (m[1] || m[2]) : null;
   },
 
   buildEditUrl(itemId) {
@@ -49,7 +49,7 @@ const MercariPlatform = {
 
   isSaveCompleted() {
     // 保存後は商品詳細ページにリダイレクト
-    return !location.pathname.includes('/sell/edit/');
+    return !/\/sell\/(?:edit\/m\d+|m\d+\/edit)/.test(location.pathname);
   },
 };
 

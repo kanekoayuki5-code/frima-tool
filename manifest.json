@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "フリマツール",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Yahoo!フリマ・メルカリ・ラクマの全商品を一括値下げ・在庫管理（毎日自動値下げ・サイクル管理対応）",
   "permissions": ["storage", "scripting", "tabs", "activeTab", "alarms"],
   "host_permissions": [
@@ -34,6 +34,7 @@
         "https://paypayfleamarket.yahoo.co.jp/item/*/edit*",
         "https://paypayfleamarket.yahoo.co.jp/my/item/selling*",
         "https://jp.mercari.com/sell/edit/*",
+        "https://jp.mercari.com/sell/*/edit*",
         "https://jp.mercari.com/mypage/listings*",
         "https://fril.jp/*",
         "https://item.fril.jp/*"

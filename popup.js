@@ -416,6 +416,12 @@ async function fetchItemList() {
     } else if (currentPlatformId === 'rakuma') {
       items = await scrapeRakumaPaginated();
     }
+    // 一時的な描画失敗で、保存済みの商品一覧を0件で上書きしない。
+    if (currentPlatformId === 'mercari' && items.length === 0) {
+      throw new Error(
+        'メルカリの商品カードを読み取れませんでした。出品中一覧が表示されていることを確認して、もう一度お試しください'
+      );
+    }
     // items: [{id, title}] へ正規化（後方互換で文字列も許容）
     const norm = items.map((it) =>
       typeof it === 'string' ? { id: it, title: '' } : it

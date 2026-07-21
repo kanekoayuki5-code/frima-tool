@@ -7,6 +7,21 @@ function scrapeMercariItems() {
   return new Promise(async (resolve) => {
     const ids = new Set();
     const titleMap = new Map();
+    // 出品管理画面のリンク形式はメルカリ側の更新で変わることがある。
+    // 商品詳細、編集画面の新旧URLのどれからでも商品IDを取り出す。
+    const extractId = (value) => {
+      const text = String(value || '');
+      const patterns = [
+        /\/item\/(m\d+)(?:[/?#]|$)/,
+        /\/sell\/edit\/(m\d+)(?:[/?#]|$)/,
+        /\/sell\/(m\d+)\/edit(?:[/?#]|$)/,
+      ];
+      for (const pattern of patterns) {
+        const match = text.match(pattern);
+        if (match) return match[1];
+      }
+      return null;
+    };
     // ページ文脈用のタイトル抽出（"商品画像"等の汎用altは除外・テキスト優先）
     const pickTitle = (a) => {
       const img = a.querySelector('img');
@@ -20,12 +35,24 @@ function scrapeMercariItems() {
       return '';
     };
     const capture = () => {
-      document.querySelectorAll('a[href*="/item/m"]').forEach((a) => {
-        const m = a.href.match(/\/item\/(m\d+)/);
-        if (!m) return;
-        ids.add(m[1]);
+      // 現在は商品詳細リンクではなく編集リンクがカードに付く場合もある。
+      document.querySelectorAll('a[href]').forEach((a) => {
+        const id = extractId(a.getAttribute('href')) || extractId(a.href);
+        if (!id) return;
+        ids.add(id);
         const title = pickTitle(a);
-        if (title && !titleMap.get(m[1])) titleMap.set(m[1], title);
+        if (title && !titleMap.get(id)) titleMap.set(id, title);
+      });
+
+      // URLを持たず、商品IDをdata属性に持つ新しいカード表示にも対応する。
+      document.querySelectorAll('[data-item-id], [data-itemid]').forEach((el) => {
+        const raw = el.getAttribute('data-item-id') || el.getAttribute('data-itemid') || '';
+        const match = String(raw).match(/m\d+/);
+        if (!match) return;
+        const id = match[0];
+        ids.add(id);
+        const title = pickTitle(el.closest('a') || el);
+        if (title && !titleMap.get(id)) titleMap.set(id, title);
       });
     };
 
@@ -58,7 +85,9 @@ function scrapeMercariItems() {
 
     // 最後の商品リンクを viewport に表示
     const scrollLastItemIntoView = () => {
-      const links = document.querySelectorAll('a[href*="/item/m"]');
+      const links = [...document.querySelectorAll('a[href]')].filter((a) =>
+        extractId(a.getAttribute('href')) || extractId(a.href)
+      );
       if (links.length > 0) {
         links[links.length - 1].scrollIntoView({ block: 'end', behavior: 'instant' });
       }
@@ -362,8 +391,16 @@ async function waitForItemsRendered(tabId, log = () => {}) {
     try {
       const [{ result }] = await chrome.scripting.executeScript({
         target: { tabId },
-        func: () =>
-          document.querySelectorAll('a[href*="/item/"]').length,
+        func: () => {
+          const selectors = [
+            'a[href*="/item/m"]',
+            'a[href*="/sell/edit/m"]',
+            'a[href*="/sell/m"][href*="/edit"]',
+            '[data-item-id^="m"]',
+            '[data-itemid^="m"]',
+          ];
+          return document.querySelectorAll(selectors.join(',')).length;
+        },
       });
       if (result > 0) return true;
     } catch (e) {}
