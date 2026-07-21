@@ -355,6 +355,25 @@ async function bgPrepareTab(listingUrl, domain, log) {
   return tab;
 }
 
+// 商品リンクが描画されるまで待つ。バックグラウンドタブだとメルカリは
+// 一切描画されず0件になるため、描画の確認が取れてからスクレイプする。
+async function waitForItemsRendered(tabId, log = () => {}) {
+  for (let i = 0; i < 15; i++) {
+    try {
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () =>
+          document.querySelectorAll('a[href*="/item/"]').length,
+      });
+      if (result > 0) return true;
+    } catch (e) {}
+    if (i === 3) log('描画待ち中...（タブを前面のままにしてください）');
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  log('⚠ 商品リンクが描画されませんでした');
+  return false;
+}
+
 // タブを前面に保ってスクレイプ実行→元のタブに戻す
 async function bgScrapeFromTab(listingUrl, domain, scrapeFunc, log) {
   const tab = await bgPrepareTab(listingUrl, domain, log);
@@ -362,8 +381,16 @@ async function bgScrapeFromTab(listingUrl, domain, scrapeFunc, log) {
   try {
     const beforeActiveTabs = await chrome.tabs.query({ active: true, currentWindow: true });
     beforeActiveId = beforeActiveTabs[0]?.id;
+    // メルカリ等は「タブが実際に画面に見えている」状態でないと描画されない。
+    // タブのアクティブ化だけでなくウィンドウ自体も前面にする必要がある。
     await chrome.tabs.update(tab.id, { active: true });
+    try {
+      const t = await chrome.tabs.get(tab.id);
+      await chrome.windows.update(t.windowId, { focused: true, state: 'normal' });
+    } catch (e) {}
     await new Promise((r) => setTimeout(r, 2000));
+    // 商品リンクが実際に描画されるまで待つ（最大30秒）
+    await waitForItemsRendered(tab.id, log);
   } catch (e) {}
   log('スクロール＆DOM取得実行中...');
   let result;
@@ -377,7 +404,13 @@ async function bgScrapeFromTab(listingUrl, domain, scrapeFunc, log) {
       log('0件だったため再読込してリトライします...');
       await chrome.tabs.reload(tab.id);
       await bgWaitForTabLoad(tab.id, 25000);
-      await new Promise((r) => setTimeout(r, 8000));
+      await chrome.tabs.update(tab.id, { active: true });
+      try {
+        const t2 = await chrome.tabs.get(tab.id);
+        await chrome.windows.update(t2.windowId, { focused: true, state: 'normal' });
+      } catch (e) {}
+      await waitForItemsRendered(tab.id, log);
+      await new Promise((r) => setTimeout(r, 3000));
       [{ result }] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         func: scrapeFunc,
