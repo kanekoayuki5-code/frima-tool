@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 const els = {
   fetchBtn: $('btn-fetch-list'),
   startBtn: $('btn-start'),
+  pauseBtn: $('btn-pause'),
   stopBtn: $('btn-stop'),
   resetBtn: $('btn-reset'),
   reduceAmt: $('reduce-amount'),
@@ -281,7 +282,7 @@ function getStateKeys(platformId) {
 async function getState() {
   const keys = [
     ...getStateKeys(currentPlatformId),
-    'running', 'currentPlatform', 'config',
+    'running', 'currentPlatform', 'config', 'paused',
   ];
   const data = await chrome.storage.local.get(keys);
   return {
@@ -293,6 +294,7 @@ async function getState() {
     failed: data[`${currentPlatformId}_failed`] || [],
     skipped: data[`${currentPlatformId}_skipped`] || [],
     running: !!data.running,
+    paused: !!data.paused,
     currentPlatform: data.currentPlatform,
     config: data.config || {},
   };
@@ -324,6 +326,9 @@ async function refreshUI() {
   const running = s.running && s.currentPlatform === currentPlatformId;
   els.startBtn.disabled = s.running || s.queue.length === 0;
   els.stopBtn.disabled = !running;
+  // 一時停止はどのタブからでも操作できる（自動実行中も含む）
+  els.pauseBtn.disabled = !s.running;
+  els.pauseBtn.textContent = s.paused ? '▶ 再開' : '⏸ 一時停止';
   els.fetchBtn.disabled = s.running;
   els.applyFilterBtn.disabled = s.running || s.allItemIds.length === 0;
 
@@ -337,7 +342,10 @@ async function refreshUI() {
     els.filterMeta.textContent = '';
   }
 
-  if (running) {
+  if (s.running && s.paused) {
+    els.headerStatus.textContent = '⏸ 一時停止中';
+    els.headerStatus.className = 'status-pill';
+  } else if (running) {
     els.headerStatus.textContent = '実行中';
     els.headerStatus.className = 'status-pill running';
   } else if (s.running) {
@@ -862,6 +870,7 @@ async function startProcessing() {
   };
   await chrome.storage.local.set({
     running: true,
+    paused: false,
     currentPlatform: currentPlatformId,
     config,
   });
@@ -871,9 +880,22 @@ async function startProcessing() {
 }
 
 async function stopProcessing() {
-  await chrome.storage.local.set({ running: false });
+  await chrome.storage.local.set({ running: false, paused: false });
   logMsg('停止しました', 'info');
   chrome.runtime.sendMessage({ type: 'STOP' });
+  await refreshUI();
+}
+
+async function togglePause() {
+  const { paused } = await chrome.storage.local.get(['paused']);
+  if (paused) {
+    await chrome.storage.local.set({ paused: false });
+    logMsg('▶ 再開します（続きから処理）', 'info');
+    chrome.runtime.sendMessage({ type: 'RESUME' });
+  } else {
+    await chrome.storage.local.set({ paused: true });
+    logMsg('⏸ 一時停止しました（処理中の商品が終わり次第止まります）', 'info');
+  }
   await refreshUI();
 }
 
@@ -906,6 +928,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 
 els.fetchBtn.addEventListener('click', fetchItemList);
 els.startBtn.addEventListener('click', startProcessing);
+els.pauseBtn.addEventListener('click', togglePause);
 els.stopBtn.addEventListener('click', stopProcessing);
 els.resetBtn.addEventListener('click', resetProgress);
 // ===== 自動値下げ設定 =====

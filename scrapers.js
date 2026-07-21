@@ -338,8 +338,12 @@ async function bgPrepareTab(listingUrl, domain, log) {
     tab = await chrome.tabs.create({ url: listingUrl, active: false });
     createdNew = true;
   }
-  const currentBase = tab.url ? tab.url.split('?')[0] : '';
-  if (!currentBase.startsWith(targetBase) || createdNew) {
+  // 目的URLと完全一致でなければ必ず移動する。
+  // （/mypage/listings/sold 等のサブページを startsWith で誤判定して
+  //  売却済みページをスクレイプ→0件になる問題を防ぐ）
+  const currentBase = (tab.url ? tab.url.split('?')[0] : '').replace(/\/$/, '');
+  const wantBase = targetBase.replace(/\/$/, '');
+  if (currentBase !== wantBase || createdNew) {
     if (!createdNew) {
       await chrome.tabs.update(tab.id, { url: listingUrl, active: false });
     }
@@ -368,6 +372,17 @@ async function bgScrapeFromTab(listingUrl, domain, scrapeFunc, log) {
       target: { tabId: tab.id },
       func: scrapeFunc,
     });
+    // 0件はレンダリング未完了（スケルトン）の可能性。再読込＋長め待機で1回だけ再試行
+    if (!result || result.length === 0) {
+      log('0件だったため再読込してリトライします...');
+      await chrome.tabs.reload(tab.id);
+      await bgWaitForTabLoad(tab.id, 25000);
+      await new Promise((r) => setTimeout(r, 8000));
+      [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: scrapeFunc,
+      });
+    }
   } finally {
     if (beforeActiveId && beforeActiveId !== tab.id) {
       try { await chrome.tabs.update(beforeActiveId, { active: true }); } catch (e) {}

@@ -89,8 +89,13 @@ const ITEM_STALL_MS = 120000;
 
 async function checkItemStall() {
   const st = await chrome.storage.local.get([
-    'running', 'currentItemId', 'currentTabId', 'currentPlatform', 'lastProgressAt',
+    'running', 'currentItemId', 'currentTabId', 'currentPlatform', 'lastProgressAt', 'paused',
   ]);
+  // 一時停止中は停滞と見なさない（タイマーも進めない）
+  if (st.paused) {
+    await chrome.storage.local.set({ lastProgressAt: Date.now() });
+    return;
+  }
   if (!st.running || !st.currentItemId) return;
   if (Date.now() - (st.lastProgressAt || 0) < ITEM_STALL_MS) return;
 
@@ -125,9 +130,14 @@ async function checkItemStall() {
 // SWが再起動した時、自動実行が中断されたままなら再開する
 // （ハートビートが2分以上止まっていたら前のSWは死んだと判断）
 async function watchAutoStall() {
-  const { autoRun } = await chrome.storage.local.get(['autoRun']);
+  const { autoRun, paused } = await chrome.storage.local.get(['autoRun', 'paused']);
   if (!autoRun || !autoRun.active) {
     if (!runnerActive) stopKeepAlive();
+    return;
+  }
+  // 一時停止中は「中断」と誤検知して勝手に再開しない
+  if (paused) {
+    setTimeout(watchAutoStall, 30000);
     return;
   }
   if (!runnerActive && Date.now() - (autoRun.hb || 0) > 120000) {
@@ -278,9 +288,13 @@ async function startAutoForPlatform(platformId) {
 }
 
 async function runDailyAuto(force = false) {
-  const data = await chrome.storage.local.get(['autoConfig', 'running']);
+  const data = await chrome.storage.local.get(['autoConfig', 'running', 'paused']);
   const cfg = { ...DEFAULT_AUTO_CONFIG, ...(data.autoConfig || {}) };
   if (!cfg.enabled && !force) return;
+  if (data.paused && !force) {
+    logToPopup('[自動] 一時停止中のため今日の自動値下げをスキップ（再開ボタンで解除できます）', 'error');
+    return;
+  }
   if (data.running) {
     logToPopup('[自動] 手動実行中のため今日の自動値下げをスキップ', 'error');
     return;
@@ -528,6 +542,11 @@ async function processNext(platformId) {
     logToPopup('停止フラグ検出。処理終了。', 'info', platformId);
     return;
   }
+  const { paused } = await chrome.storage.local.get(['paused']);
+  if (paused) {
+    logToPopup('⏸ 一時停止中（▶再開ボタンで続きから処理します）', 'info', platformId);
+    return;
+  }
   if (s.currentPlatform !== platformId) {
     return;
   }
@@ -598,7 +617,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
     if (msg.type === 'STOP') {
-      await chrome.storage.local.set({ running: false });
+      await chrome.storage.local.set({ running: false, paused: false });
+      return;
+    }
+    if (msg.type === 'RESUME') {
+      await chrome.storage.local.set({ paused: false, lastProgressAt: Date.now() });
+      const st = await chrome.storage.local.get(['running', 'currentPlatform']);
+      if (st.running && st.currentPlatform) {
+        logToPopup('▶ 再開します（続きから処理）', 'info', st.currentPlatform);
+        processNext(st.currentPlatform);
+      }
       return;
     }
     if (msg.type === 'AUTO_RUN_NOW') {
