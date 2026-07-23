@@ -359,10 +359,18 @@ async function bgWaitForTabLoad(tabId, maxMs) {
 async function bgPrepareTab(listingUrl, domain, log) {
   const targetBase = listingUrl.split('?')[0];
   const tabs = await chrome.tabs.query({ url: `https://${domain}/*` });
+  // ユーザーが編集・出品作業中のタブは絶対に使わない
+  // （タブを乗っ取ると書きかけの出品が消えるため）
+  const isBusyUrl = (u) =>
+    /\/edit/.test(u || '') ||
+    (domain === 'jp.mercari.com' && /\/sell\//.test(u || ''));
+  const safe = tabs
+    .filter((t) => !isBusyUrl(t.url))
+    .sort((a, b) => (a.active ? 1 : 0) - (b.active ? 1 : 0)); // 非アクティブ優先
   let tab;
   let createdNew = false;
-  if (tabs.length > 0) {
-    tab = tabs[0];
+  if (safe.length > 0) {
+    tab = safe[0];
   } else {
     tab = await chrome.tabs.create({ url: listingUrl, active: false });
     createdNew = true;
@@ -478,9 +486,13 @@ async function bgScrapeRakumaPaginated(log) {
   }
   const shopBase = `https://fril.jp/shop/${shopHash}`;
   const tabs = await chrome.tabs.query({ url: 'https://fril.jp/*' });
+  // 編集・出品作業中のタブは使わない（非アクティブ優先）
+  const safe = tabs
+    .filter((t) => !/\/edit|\/sell\/create/.test(t.url || ''))
+    .sort((a, b) => (a.active ? 1 : 0) - (b.active ? 1 : 0));
   let tab;
-  if (tabs.length > 0) {
-    tab = tabs[0];
+  if (safe.length > 0) {
+    tab = safe[0];
   } else {
     tab = await chrome.tabs.create({ url: `${shopBase}?transaction=selling`, active: false });
     await new Promise((r) => setTimeout(r, 8000));

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "フリマツール",
-  "version": "2.6.2",
+  "version": "2.6.3",
   "description": "Yahoo!フリマ・メルカリ・ラクマの一括値下げ・毎日自動値下げ・商品ごとの個別価格戦略",
   "permissions": [
     "storage",
