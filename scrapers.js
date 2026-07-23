@@ -553,15 +553,59 @@ async function bgScrapeRakumaPaginated(log) {
   return [...allIds].map((id) => ({ id, title: titleMap.get(id) || '' }));
 }
 
-// Yahoo: 既存タブ or 新規タブでページ文脈のfetch+DOMParserを実行
+// Yahoo: SSRのHTMLに商品IDが含まれるため、background(SW)から直接fetchで取得する。
+// （ページ注入方式はタブが裏だと間引かれて0件になるため使わない）
 async function bgScrapeYahoo(log) {
-  const listingUrl = 'https://paypayfleamarket.yahoo.co.jp/my/item/selling';
-  const tab = await bgPrepareTab(listingUrl, 'paypayfleamarket.yahoo.co.jp', log);
-  const [{ result }] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: scrapeYahooInPage,
-  });
-  return result || [];
+  const seen = new Set();
+  const items = [];
+  const isJunk = (t) => !t || /^(商品)?画像$|^(no\s?)?image$|^写真$|^thumbnail$/i.test(t.trim());
+  for (let page = 1; page <= 10; page++) {
+    let html = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const res = await fetch(
+          `https://paypayfleamarket.yahoo.co.jp/my/item/selling?page=${page}`,
+          { credentials: 'include' }
+        );
+        if (res.ok) { html = await res.text(); break; }
+        log(`ヤフ ページ${page} 取得失敗(${res.status})${attempt < 3 ? ' リトライ' : ''}`);
+      } catch (e) {
+        log(`ヤフ ページ${page} 通信エラー${attempt < 3 ? ' リトライ' : ''}`);
+      }
+      await new Promise((r) => setTimeout(r, 1500 * attempt));
+    }
+    if (html === null) break;
+
+    let found = 0;
+    // DOMParserはSWで使えないため、正規表現でアンカー単位に切り出してID＋alt/テキストを拾う
+    const anchorRe = /<a\b[^>]*href="[^"]*\/item\/(z\d+)[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
+    let m;
+    while ((m = anchorRe.exec(html)) !== null) {
+      const id = m[1];
+      if (seen.has(id)) continue;
+      const inner = m[2] || '';
+      const altMatch = inner.match(/alt="([^"]+)"/);
+      const text = inner.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      let title = (altMatch ? altMatch[1] : '') || text;
+      if (isJunk(title)) title = text && !isJunk(text) ? text : '';
+      seen.add(id);
+      items.push({ id, title: title || '' });
+      found++;
+    }
+    // アンカーが取れない構造でもIDだけは確保（フォールバック）
+    if (found === 0) {
+      for (const mm of html.matchAll(/\/item\/(z\d+)/g)) {
+        if (seen.has(mm[1])) continue;
+        seen.add(mm[1]);
+        items.push({ id: mm[1], title: '' });
+        found++;
+      }
+    }
+    log(`ヤフ ページ${page}: ${found}件（累計${items.length}）`);
+    if (found === 0) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return items;
 }
 
 // 自動実行用: プラットフォーム別に商品リストを取得して [{id,title}] を返す
