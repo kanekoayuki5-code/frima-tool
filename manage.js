@@ -14,13 +14,34 @@ let keyIndex = {};     // {pid: Map(連動キー -> [ids])}
 let dirty = new Set(); // 保存待ちの編集済みid
 let saveTimer = null;
 
-// 同一商品の連動キー: タイトルのR番号を優先、無ければ正規化タイトル
-function keyOf(title) {
-  const t = String(title || '');
-  const m = t.match(/R(\d{2,4})(?!\d)/);
-  if (m) return 'R' + m[1];
-  const norm = t.replace(/\s+/g, '').toLowerCase();
-  return norm ? 'T' + norm : null;
+// タイトル正規化（空白除去＋小文字化）
+function normTitle(title) {
+  return String(title || '').replace(/\s+/g, '').toLowerCase();
+}
+
+// R番号抽出
+function rNumOf(title) {
+  const m = String(title || '').match(/R(\d{2,4})(?!\d)/);
+  return m ? m[1] : null;
+}
+
+// 他サービス p の中から title と同一商品とみなせる商品IDを探す。
+// 優先順: ①R番号一致 ②正規化タイトル完全一致 ③片方がもう片方を含む
+// （ヤフはタイトルに検索ワードを付け足す運用のため、包含も同一とみなす。
+//   誤マッチ防止のため包含判定は16文字以上のタイトル同士に限定）
+function matchIdsIn(p, title) {
+  const r = rNumOf(title);
+  if (r) return keyIndex[p].r.get(r) || [];
+  const norm = normTitle(title);
+  if (!norm) return [];
+  const exact = keyIndex[p].t.get(norm) || [];
+  if (exact.length > 0) return exact;
+  if (norm.length >= 16) {
+    return keyIndex[p].list
+      .filter((e) => !e.r && e.norm.length >= 16 && (e.norm.includes(norm) || norm.includes(e.norm)))
+      .map((e) => e.id);
+  }
+  return [];
 }
 
 async function loadAll() {
@@ -33,14 +54,24 @@ async function loadAll() {
     const ids = data[`${p}_allItemIds`] || [];
     const titles = data[`${p}_titles`] || {};
     all[p] = { ids, titles };
-    const map = new Map();
+    const r = new Map();
+    const t = new Map();
+    const list = [];
     for (const id of ids) {
-      const k = keyOf(titles[id]);
-      if (!k) continue;
-      if (!map.has(k)) map.set(k, []);
-      map.get(k).push(id);
+      const title = titles[id];
+      const rn = rNumOf(title);
+      const norm = normTitle(title);
+      if (rn) {
+        if (!r.has(rn)) r.set(rn, []);
+        r.get(rn).push(id);
+      }
+      if (norm) {
+        if (!t.has(norm)) t.set(norm, []);
+        t.get(norm).push(id);
+      }
+      list.push({ id, norm, r: rn });
     }
-    keyIndex[p] = map;
+    keyIndex[p] = { r, t, list };
   }
 }
 
@@ -68,12 +99,10 @@ function effectiveFloor(cfg, cyc) {
 
 // この商品と連動する他サービスのラベル（例: "メル・ラク"）
 function linkedLabel(title) {
-  const k = keyOf(title);
-  if (!k) return '';
   const others = [];
   for (const p of PIDS) {
     if (p === pid) continue;
-    if ((keyIndex[p].get(k) || []).length > 0) others.push(PID_LABEL[p]);
+    if (matchIdsIn(p, title).length > 0) others.push(PID_LABEL[p]);
   }
   return others.length > 0 ? `⇄${others.join('・')}` : '';
 }
@@ -177,12 +206,11 @@ async function persist() {
   const linkOn = $$('link-platforms').checked;
   if (linkOn) {
     for (const id of dirty) {
-      const k = keyOf(all[pid].titles[id]);
-      if (!k) continue;
+      const title = all[pid].titles[id];
       const cfg = itemCfg[id] || null;
       for (const other of PIDS) {
         if (other === pid) continue;
-        for (const oid of keyIndex[other].get(k) || []) {
+        for (const oid of matchIdsIn(other, title)) {
           if (cfg) {
             cfgs[other][oid] = { ...cfg };
           } else {
