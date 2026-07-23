@@ -93,8 +93,11 @@ async function loadPlatform(platformId) {
 }
 
 function effectiveFloor(cfg, cyc) {
-  if (!cfg || !cfg.floor) return null;
-  return Math.max(300, Math.round((cfg.floor * Math.pow(0.9, Math.max(0, (cyc || 0) - 1))) / 10) * 10);
+  // 実効下限の表示は「深追い」ONの商品のみ（OFFは下限固定なので表示不要）
+  if (!cfg || !cfg.deep) return null;
+  const base = cfg.floor || (cfg.start ? cfg.start - 1500 : null);
+  if (!base) return null;
+  return Math.max(300, Math.round((base * Math.pow(0.9, Math.max(0, (cyc || 0) - 1))) / 10) * 10);
 }
 
 // この商品と連動する他サービスのラベル（例: "メル・ラク"）
@@ -152,12 +155,19 @@ function render() {
       tr.appendChild(td);
     }
 
+    // 深追いチェック（3周目以降に下限を10%ずつ下げるか）
+    const tdDeep = document.createElement('td');
+    const deepCb = document.createElement('input');
+    deepCb.type = 'checkbox';
+    deepCb.checked = !!(cfg && cfg.deep);
+    deepCb.addEventListener('change', () => onEditDeep(it.id, deepCb.checked));
+    tdDeep.appendChild(deepCb);
+    tr.appendChild(tdDeep);
+
     const tdCyc = document.createElement('td');
     tdCyc.className = 'cyc';
     const eff = effectiveFloor(cfg, m.cyc);
-    tdCyc.textContent = cfg
-      ? `${(m.cyc || 0) + 1}周目${eff && eff !== cfg.floor ? `（現下限¥${eff}）` : ''}`
-      : '—';
+    tdCyc.textContent = `${(m.cyc || 0) + 1}周目${eff ? `（現下限¥${eff}）` : ''}`;
     tr.appendChild(tdCyc);
 
     const tdClear = document.createElement('td');
@@ -188,7 +198,23 @@ function onEdit(id, field, value) {
   } else {
     delete itemCfg[id][field];
   }
-  if (!itemCfg[id].start && !itemCfg[id].floor && !itemCfg[id].step) {
+  if (!itemCfg[id].start && !itemCfg[id].floor && !itemCfg[id].step && !itemCfg[id].deep) {
+    delete itemCfg[id];
+  }
+  dirty.add(id);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persist, 600);
+}
+
+// 深追いフラグの切替（他の欄が空でもフラグ単独で保存できる）
+function onEditDeep(id, checked) {
+  if (!itemCfg[id]) itemCfg[id] = {};
+  if (checked) {
+    itemCfg[id].deep = true;
+  } else {
+    delete itemCfg[id].deep;
+  }
+  if (!itemCfg[id].start && !itemCfg[id].floor && !itemCfg[id].step && !itemCfg[id].deep) {
     delete itemCfg[id];
   }
   dirty.add(id);

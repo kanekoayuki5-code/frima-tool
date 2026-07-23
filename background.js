@@ -435,6 +435,35 @@ async function sendAutoRunReport(ar) {
     lines.push(...relistLines);
   }
 
+  // 2周以上売れ残り（要判断）: 深追いONにするか・再出品するか・まとめ売りか
+  const stuckLines = [];
+  let stuckTotal = 0;
+  for (const pid of ['yahoo', 'mercari', 'rakuma']) {
+    const d = await chrome.storage.local.get([
+      `${pid}_allItemIds`, `${pid}_titles`, `${pid}_meta`, `${pid}_itemCfg`,
+    ]);
+    const metaAll = d[`${pid}_meta`] || {};
+    const cfgAll = d[`${pid}_itemCfg`] || {};
+    const titles = d[`${pid}_titles`] || {};
+    const stuck = (d[`${pid}_allItemIds`] || []).filter(
+      (id) => (metaAll[id]?.cyc || 0) >= 2 && !cfgAll[id]?.deep
+    );
+    if (stuck.length === 0) continue;
+    stuckTotal += stuck.length;
+    stuckLines.push(`▼${names[pid]} ${stuck.length}件`);
+    for (const id of stuck.slice(0, 5)) {
+      stuckLines.push((titles[id] || '').slice(0, 25));
+      stuckLines.push(buildItemUrl(pid, id));
+    }
+    if (stuck.length > 5) stuckLines.push(`…他${stuck.length - 5}件`);
+  }
+  if (stuckTotal > 0) {
+    lines.push('');
+    lines.push(`🔁 2周売れ残り・要判断 ${stuckTotal}件`);
+    lines.push('（管理ページで「深追い」ONにすると下限が周回ごとに10%下がります。再出品やまとめ売りもあり）');
+    lines.push(...stuckLines);
+  }
+
   if (!anyResult && relistTotal === 0) return; // 何もなければ通知しない
   await sendLineMessage(lines.join('\n'));
 }
@@ -585,11 +614,10 @@ async function processNext(platformId) {
     //   幅   = 1周15日で下限に着く額（既定1500円幅なら100円/日、上書き可）
     const baseFloor = Math.max(300, rawCfg.floor || rawCfg.start - 1500);
     const cyc = ((cfgData[`${platformId}_meta`] || {})[nextId] || {}).cyc || 0;
-    // 3周目以降は下限を周回ごとに10%ずつ下げる
-    const effFloor = Math.max(
-      300,
-      Math.round((baseFloor * Math.pow(0.9, Math.max(0, cyc - 1))) / 10) * 10
-    );
+    // 「深追い」ONの商品だけ、3周目以降は下限を周回ごとに10%ずつ下げる
+    const effFloor = rawCfg.deep
+      ? Math.max(300, Math.round((baseFloor * Math.pow(0.9, Math.max(0, cyc - 1))) / 10) * 10)
+      : baseFloor;
     const autoStep = Math.max(
       50,
       Math.ceil((rawCfg.start - baseFloor) / 15 / 10) * 10
@@ -608,10 +636,10 @@ async function processNext(platformId) {
     if (m && m.sp && m.sp >= 2000) {
       const baseFloor = Math.max(300, m.sp - 1500);
       const cyc = m.cyc || 0;
-      const effFloor = Math.max(
-        300,
-        Math.round((baseFloor * Math.pow(0.9, Math.max(0, cyc - 1))) / 10) * 10
-      );
+      const deep = !!(rawCfg && rawCfg.deep); // 深追いフラグだけの設定も可
+      const effFloor = deep
+        ? Math.max(300, Math.round((baseFloor * Math.pow(0.9, Math.max(0, cyc - 1))) / 10) * 10)
+        : baseFloor;
       currentItemCfg = { itemId: nextId, start: m.sp, floor: effFloor, step: 100 };
     }
   }
