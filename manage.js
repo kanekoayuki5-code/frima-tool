@@ -142,13 +142,21 @@ function render() {
     }
     tr.appendChild(tdTitle);
 
+    // 実際に使われる自動値（空欄時のプレースホルダとして表示）
+    const autoStart = (cfg && cfg.start) || m.sp || null;
+    const autoFloor = (cfg && cfg.floor) || (autoStart ? Math.max(300, autoStart - 1500) : null);
+    const autoHints = {
+      start: m.sp ? `自動:${m.sp}` : '未記録',
+      floor: autoFloor ? `自動:${autoFloor}` : '—',
+      step: '自動:100',
+    };
     for (const field of ['start', 'floor', 'step']) {
       const td = document.createElement('td');
       const input = document.createElement('input');
       input.type = 'number';
       input.className = 'num';
       input.step = field === 'step' ? 50 : 100;
-      input.placeholder = field === 'start' ? '例:2980' : field === 'floor' ? '例:2000' : '例:100';
+      input.placeholder = autoHints[field];
       input.value = cfg && cfg[field] ? cfg[field] : '';
       input.addEventListener('input', () => onEdit(it.id, field, input.value));
       td.appendChild(input);
@@ -166,8 +174,12 @@ function render() {
 
     const tdCyc = document.createElement('td');
     tdCyc.className = 'cyc';
+    // 周回数＋現在の価格レンジ（開始⇄実効下限）を円で表示
     const eff = effectiveFloor(cfg, m.cyc);
-    tdCyc.textContent = `${(m.cyc || 0) + 1}周目${eff ? `（現下限¥${eff}）` : ''}`;
+    const dispFloor = eff || autoFloor;
+    tdCyc.textContent = autoStart
+      ? `${(m.cyc || 0) + 1}周目 ¥${autoStart.toLocaleString()}⇄¥${(dispFloor || 300).toLocaleString()}`
+      : '—';
     tr.appendChild(tdCyc);
 
     const tdClear = document.createElement('td');

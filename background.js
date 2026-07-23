@@ -294,6 +294,55 @@ async function startAutoForPlatform(platformId) {
   return true;
 }
 
+// 3サービスの商品リストを順番に一括取得（値下げはしない）
+async function fetchAllPlatformLists() {
+  const { running } = await chrome.storage.local.get(['running']);
+  if (running) {
+    logToPopup('値下げ実行中のため一括取得はスキップしました', 'error');
+    return;
+  }
+  startKeepAlive(); // 長時間処理でSWが落ちないように延命
+  try {
+    for (const pid of ['yahoo', 'mercari', 'rakuma']) {
+      try {
+        logToPopup(`[一括取得] ${pid}: 商品リスト取得中...`, 'info', pid);
+        const items = await autoFetchPlatformItems(
+          pid,
+          (t) => logToPopup(`[一括取得] ${t}`, 'info', pid)
+        );
+        if (items.length > 0) {
+          const prevData = await chrome.storage.local.get([`${pid}_titles`]);
+          const prevTitles = prevData[`${pid}_titles`] || {};
+          const newIds = items.map((it) => it.id);
+          const newTitles = {};
+          for (const it of items) {
+            newTitles[it.id] = it.title || prevTitles[it.id] || '';
+          }
+          await chrome.storage.local.set({
+            [`${pid}_allItemIds`]: newIds,
+            [`${pid}_titles`]: newTitles,
+            [`${pid}_itemIds`]: newIds,
+            [`${pid}_queue`]: [...newIds],
+            [`${pid}_processed`]: [],
+            [`${pid}_failed`]: [],
+            [`${pid}_skipped`]: [],
+          });
+          logToPopup(`[一括取得] ${pid}: ${newIds.length}件を取得しました`, 'success', pid);
+        } else {
+          logToPopup(`[一括取得] ${pid}: 0件（前回のリストを維持）`, 'error', pid);
+        }
+      } catch (e) {
+        logToPopup(`[一括取得] ${pid}: 失敗 (${e.message})`, 'error', pid);
+      }
+      notifyProgress();
+    }
+    logToPopup('✅ 一括リスト取得が完了しました', 'success');
+  } finally {
+    const { autoRun } = await chrome.storage.local.get(['autoRun']);
+    if (!autoRun || !autoRun.active) stopKeepAlive();
+  }
+}
+
 async function runDailyAuto(force = false) {
   const data = await chrome.storage.local.get(['autoConfig', 'running', 'paused']);
   const cfg = { ...DEFAULT_AUTO_CONFIG, ...(data.autoConfig || {}) };
@@ -711,6 +760,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'AUTO_RUN_NOW') {
       logToPopup('[自動] 手動トリガーで自動値下げを開始します', 'info');
       runDailyAuto(true);
+      return;
+    }
+    if (msg.type === 'FETCH_ALL') {
+      fetchAllPlatformLists();
       return;
     }
     if (msg.type === 'CONTENT_RESULT') {

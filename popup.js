@@ -1028,6 +1028,10 @@ els.relistCopyBtn.addEventListener('click', copyRelistList);
 $('btn-manage').addEventListener('click', () => {
   chrome.tabs.create({ url: chrome.runtime.getURL('manage.html') });
 });
+$('btn-fetch-all').addEventListener('click', () => {
+  logMsg('3サービスの一括リスト取得を開始します（数分かかります・タブが自動で動きます）', 'info');
+  chrome.runtime.sendMessage({ type: 'FETCH_ALL' });
+});
 $('btn-auto-now').addEventListener('click', async () => {
   await saveAutoConfig(); // 現在のUI設定を保存してから実行
   logMsg('自動値下げを今すぐ開始します（リスト取得→値下げ→LINE通知）', 'info');
