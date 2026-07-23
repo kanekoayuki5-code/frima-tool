@@ -20,7 +20,7 @@
   if (!itemId) return;
 
   const state = await chrome.storage.local.get([
-    'running', 'currentItemId', 'config', 'currentPlatform'
+    'running', 'currentItemId', 'config', 'currentPlatform', 'currentItemCfg'
   ]);
 
   if (!state.running) return;
@@ -28,11 +28,16 @@
   if (state.currentPlatform && state.currentPlatform !== platform.id) return;
 
   const config = state.config || { reduceAmount: 100, minPrice: 300 };
+  // この商品専用の個別設定（開始/下限/幅）があれば優先する
+  const itemCfg =
+    state.currentItemCfg && state.currentItemCfg.itemId === itemId
+      ? state.currentItemCfg
+      : null;
 
   try {
     // 編集ページ: 価格変更 + 確認 + 更新までを1回で実行
     await waitForReady(platform);
-    const result = await performReduce(platform, config);
+    const result = await performReduce(platform, config, itemCfg);
 
     chrome.runtime.sendMessage({
       type: 'CONTENT_RESULT',
@@ -200,7 +205,7 @@ function callReactOnClick(btn) {
   return false;
 }
 
-async function performReduce(platform, config) {
+async function performReduce(platform, config, itemCfg = null) {
   const input = platform.findPriceInput();
   if (!input) {
     return { success: false, error: '価格入力欄が見つかりません' };
@@ -211,24 +216,49 @@ async function performReduce(platform, config) {
     return { success: false, error: '価格の取得失敗', oldPrice };
   }
 
-  // 低額商品は値下げ対象外（利益保護）
-  if (config.skipAtOrBelow && oldPrice <= config.skipAtOrBelow) {
-    return {
-      success: false,
-      skipped: true,
-      error: `¥${config.skipAtOrBelow}以下のため対象外`,
-      oldPrice,
-    };
-  }
+  let newPrice;
+  let cycleReset = false;
 
-  const newPrice = oldPrice - config.reduceAmount;
-  if (newPrice < config.minPrice) {
-    return {
-      success: false,
-      skipped: true,
-      error: `最低価格${config.minPrice}円未満になるためスキップ`,
-      oldPrice,
-    };
+  if (itemCfg) {
+    // ===== 個別設定モード: 開始価格〜下限価格を周回 =====
+    const step = itemCfg.step || config.reduceAmount || 100;
+    const floor = Math.max(itemCfg.floor || 300, 300);
+    newPrice = oldPrice - step;
+    if (newPrice < floor) {
+      // 1周完了 → 開始価格に戻して再スタート
+      if ((itemCfg.start || 0) > floor) {
+        newPrice = itemCfg.start;
+        cycleReset = true;
+      } else {
+        return {
+          success: false,
+          skipped: true,
+          error: '個別設定の開始価格が下限以下のためスキップ',
+          oldPrice,
+        };
+      }
+    }
+  } else {
+    // ===== 一括設定モード（従来通り）=====
+    // 低額商品は値下げ対象外（利益保護）
+    if (config.skipAtOrBelow && oldPrice <= config.skipAtOrBelow) {
+      return {
+        success: false,
+        skipped: true,
+        error: `¥${config.skipAtOrBelow}以下のため対象外`,
+        oldPrice,
+      };
+    }
+
+    newPrice = oldPrice - config.reduceAmount;
+    if (newPrice < config.minPrice) {
+      return {
+        success: false,
+        skipped: true,
+        error: `最低価格${config.minPrice}円未満になるためスキップ`,
+        oldPrice,
+      };
+    }
   }
 
   // フォーカス→全選択
@@ -317,7 +347,7 @@ async function performReduce(platform, config) {
   for (let i = 0; i < 60; i++) {
     await sleep(500);
     if (platform.isSaveCompleted()) {
-      return { success: true, oldPrice, newPrice };
+      return { success: true, oldPrice, newPrice, cycleReset };
     }
   }
 

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>フリマツール - 商品ごとの個別設定</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif;
+      font-size: 13px; background: #f7f7f8; color: #222;
+    }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 24px; background: linear-gradient(135deg, #ff4757, #ff6348);
+      color: white; position: sticky; top: 0; z-index: 10;
+    }
+    h1 { font-size: 16px; }
+    .tabs { display: flex; gap: 4px; }
+    .tab {
+      padding: 8px 18px; border: none; border-radius: 999px; cursor: pointer;
+      font-weight: 600; background: rgba(255,255,255,0.25); color: white; font-size: 13px;
+    }
+    .tab.active { background: white; color: #ff4757; }
+    .toolbar {
+      display: flex; gap: 12px; align-items: center; padding: 12px 24px;
+      background: white; border-bottom: 1px solid #e5e7eb; position: sticky; top: 58px; z-index: 9;
+    }
+    #search { padding: 8px 12px; border: 1px solid #ddd; border-radius: 8px; width: 320px; font-size: 13px; }
+    .meta { color: #888; font-size: 12px; }
+    label.chk { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #555; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; background: white; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #eee; text-align: left; vertical-align: middle; }
+    th { background: #fafafa; font-size: 11px; color: #666; position: sticky; top: 106px; z-index: 8; }
+    td.title { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+    tr.configured td { background: #f0fdf4; }
+    input.num { width: 90px; padding: 6px 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; text-align: right; }
+    input.num:focus { border-color: #ff4757; outline: none; }
+    .cyc { font-size: 11px; color: #666; white-space: nowrap; }
+    button.clear {
+      padding: 4px 10px; border: 1px solid #ddd; border-radius: 6px; background: #fff;
+      color: #999; cursor: pointer; font-size: 11px;
+    }
+    button.clear:hover { color: #ff4757; border-color: #ff4757; }
+    .saved { color: #16a34a; font-size: 11px; opacity: 0; transition: opacity 0.3s; }
+    .saved.show { opacity: 1; }
+    .note { padding: 10px 24px; color: #888; font-size: 12px; background: #fffbeb; border-bottom: 1px solid #fde68a; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🛠 商品ごとの個別設定</h1>
+    <nav class="tabs">
+      <button class="tab active" data-platform="yahoo">Yahoo!フリマ</button>
+      <button class="tab" data-platform="mercari">メルカリ</button>
+      <button class="tab" data-platform="rakuma">ラクマ</button>
+    </nav>
+  </header>
+  <div class="note">
+    開始・下限・幅を入れた商品だけ個別ルールで動きます（自動保存）。下限まで下がると開始価格に戻って再スタート、3周目からは下限が毎周10%ずつ自動で下がります。個別設定した商品は「20日停止」「季節除外」の対象外です。空欄の商品は今まで通りの一括ルールです。
+  </div>
+  <div class="toolbar">
+    <input type="text" id="search" placeholder="商品名で検索（例：カーハート）">
+    <label class="chk"><input type="checkbox" id="only-configured"> 設定済みのみ表示</label>
+    <span class="meta" id="count"></span>
+    <span class="saved" id="saved">✓ 保存しました</span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:40%">商品名</th>
+        <th>開始価格（円）</th>
+        <th>下限価格（円）</th>
+        <th>値下げ幅/日（円）</th>
+        <th>周回</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <script src="manage.js"></script>
+</body>
+</html>

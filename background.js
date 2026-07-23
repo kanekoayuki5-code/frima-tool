@@ -178,7 +178,8 @@ const DEFAULT_AUTO_CONFIG = {
 };
 
 // 保存済みリスト＋サイクル状態＋季節ルールから今日のキューを作る
-function buildAutoQueue(ids, titles, meta, cfg) {
+// itemCfgAll に個別設定がある商品は、20日停止・季節除外の対象外（設定が最優先）
+function buildAutoQueue(ids, titles, meta, cfg, itemCfgAll = {}) {
   const today = todayStr();
   const month = new Date().getMonth() + 1;
   let seasonEx = [];
@@ -193,16 +194,17 @@ function buildAutoQueue(ids, titles, meta, cfg) {
   let doneToday = 0;
   for (const id of ids) {
     const m = meta[id];
-    // サイクル満了 → 再出品推奨
-    if ((m?.n || 0) >= cfg.cycleDays) {
+    const hasItemCfg = !!itemCfgAll[id];
+    // サイクル満了 → 再出品推奨（個別設定商品は周回制なので対象外）
+    if (!hasItemCfg && (m?.n || 0) >= cfg.cycleDays) {
       relist.push({ id, title: titles[id] || '', n: m.n, total: m.n * cfg.reduceAmount });
       continue;
     }
     // 今日すでに値下げ済み（手動含む）はスキップ
     if (m?.last === today) { doneToday++; continue; }
-    // 季節除外
+    // 季節除外（個別設定商品は対象外）
     const t = (titles[id] || '').toLowerCase();
-    if (t && seasonExLower.some((w) => t.includes(w))) { seasonSkip++; continue; }
+    if (!hasItemCfg && t && seasonExLower.some((w) => t.includes(w))) { seasonSkip++; continue; }
     queue.push(id);
   }
   return { queue, relist, seasonSkip, doneToday };
@@ -239,7 +241,8 @@ async function startAutoForPlatform(platformId) {
 
   // Step 2: サイクル・季節ルールを適用してキュー構築
   const data = await chrome.storage.local.get([
-    `${platformId}_allItemIds`, `${platformId}_titles`, `${platformId}_meta`, 'autoConfig',
+    `${platformId}_allItemIds`, `${platformId}_titles`, `${platformId}_meta`,
+    `${platformId}_itemCfg`, 'autoConfig',
   ]);
   const cfg = { ...DEFAULT_AUTO_CONFIG, ...(data.autoConfig || {}) };
   const ids = data[`${platformId}_allItemIds`] || [];
@@ -261,7 +264,9 @@ async function startAutoForPlatform(platformId) {
     await chrome.storage.local.set({ [`${platformId}_meta`]: meta });
   }
 
-  const { queue, relist, seasonSkip, doneToday } = buildAutoQueue(ids, titles, meta, cfg);
+  const { queue, relist, seasonSkip, doneToday } = buildAutoQueue(
+    ids, titles, meta, cfg, data[`${platformId}_itemCfg`] || {}
+  );
   await chrome.storage.local.set({ [`${platformId}_relist`]: relist });
 
   if (queue.length === 0) {
@@ -566,6 +571,27 @@ async function processNext(platformId) {
   const nextId = s.queue[0];
   await chrome.storage.local.set({ currentItemId: nextId });
 
+  // 個別設定（開始/下限/幅）を解決。3周目以降は下限を周回ごとに10%ずつ下げる
+  const cfgData = await chrome.storage.local.get([
+    `${platformId}_itemCfg`, `${platformId}_meta`,
+  ]);
+  const rawCfg = (cfgData[`${platformId}_itemCfg`] || {})[nextId];
+  let currentItemCfg = null;
+  if (rawCfg && rawCfg.start && rawCfg.floor) {
+    const cyc = ((cfgData[`${platformId}_meta`] || {})[nextId] || {}).cyc || 0;
+    const effFloor = Math.max(
+      300,
+      Math.round((rawCfg.floor * Math.pow(0.9, Math.max(0, cyc - 1))) / 10) * 10
+    );
+    currentItemCfg = {
+      itemId: nextId,
+      start: rawCfg.start,
+      floor: effFloor,
+      step: rawCfg.step || 100,
+    };
+  }
+  await chrome.storage.local.set({ currentItemCfg });
+
   const editUrl = platform.buildEditUrl(nextId);
 
   // 既存タブを再利用、なければ新規作成
@@ -636,7 +662,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === 'CONTENT_RESULT') {
       await chrome.storage.local.set({ lastProgressAt: Date.now() });
-      const { itemId, platformId, success, oldPrice, newPrice, error, skipped } = msg;
+      const { itemId, platformId, success, oldPrice, newPrice, error, skipped, cycleReset } = msg;
       const s = await getPlatformState(platformId);
       // 既にキューから取り除かれている = 重複処理防止
       if (!s.queue.includes(itemId)) return;
@@ -649,7 +675,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         logToPopup(`⏭ ${itemId} スキップ (${error}) ¥${oldPrice}`, 'skip', platformId);
       } else if (success) {
         updates[`${platformId}_processed`] = [...(s.processed || []), { itemId, oldPrice, newPrice }];
-        logToPopup(`✓ ${itemId} ¥${oldPrice} → ¥${newPrice}`, 'success', platformId);
+        if (cycleReset) {
+          logToPopup(`↻ ${itemId} 1周完了 ¥${oldPrice} → ¥${newPrice}（開始価格に戻して再スタート）`, 'success', platformId);
+        } else {
+          logToPopup(`✓ ${itemId} ¥${oldPrice} → ¥${newPrice}`, 'success', platformId);
+        }
         // サイクル管理: 値下げ回数と日付を記録（手動・自動共通）
         const metaData = await chrome.storage.local.get([`${platformId}_meta`]);
         const meta = metaData[`${platformId}_meta`] || {};
@@ -658,6 +688,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sp: prev.sp || (oldPrice > 0 ? oldPrice : undefined), // 開始価格
           sd: prev.sd || todayStr(),                            // 開始日
           n: (prev.n || 0) + 1,                                 // 値下げ回数
+          cyc: (prev.cyc || 0) + (cycleReset ? 1 : 0),          // 完了した周回数
           last: todayStr(),                                     // 最終値下げ日
         };
         updates[`${platformId}_meta`] = meta;
@@ -729,6 +760,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
           sp: prevMeta.sp,
           sd: prevMeta.sd || todayStr(),
           n: (prevMeta.n || 0) + 1,
+          cyc: prevMeta.cyc || 0,
           last: todayStr(),
         };
         updates[`${platformId}_meta`] = meta;
