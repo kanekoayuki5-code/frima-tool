@@ -195,8 +195,10 @@ function buildAutoQueue(ids, titles, meta, cfg, itemCfgAll = {}) {
   for (const id of ids) {
     const m = meta[id];
     const hasItemCfg = !!itemCfgAll[id];
-    // サイクル満了 → 再出品推奨（個別設定商品は周回制なので対象外）
-    if (!hasItemCfg && (m?.n || 0) >= cfg.cycleDays) {
+    // 自動周回サイクルの対象（sp>=2000）は日数満了で止めない
+    const autoCycles = (m?.sp || 0) >= 2000;
+    // サイクル満了 → 再出品推奨（周回制の商品は対象外）
+    if (!hasItemCfg && !autoCycles && (m?.n || 0) >= cfg.cycleDays) {
       relist.push({ id, title: titles[id] || '', n: m.n, total: m.n * cfg.reduceAmount });
       continue;
     }
@@ -577,18 +579,41 @@ async function processNext(platformId) {
   ]);
   const rawCfg = (cfgData[`${platformId}_itemCfg`] || {})[nextId];
   let currentItemCfg = null;
-  if (rawCfg && rawCfg.start && rawCfg.floor) {
+  if (rawCfg && rawCfg.start) {
+    // 入力は開始価格だけでOK:
+    //   下限 = 開始 - 1500円（手入力で上書き可）
+    //   幅   = 1周15日で下限に着く額（既定1500円幅なら100円/日、上書き可）
+    const baseFloor = Math.max(300, rawCfg.floor || rawCfg.start - 1500);
     const cyc = ((cfgData[`${platformId}_meta`] || {})[nextId] || {}).cyc || 0;
+    // 3周目以降は下限を周回ごとに10%ずつ下げる
     const effFloor = Math.max(
       300,
-      Math.round((rawCfg.floor * Math.pow(0.9, Math.max(0, cyc - 1))) / 10) * 10
+      Math.round((baseFloor * Math.pow(0.9, Math.max(0, cyc - 1))) / 10) * 10
+    );
+    const autoStep = Math.max(
+      50,
+      Math.ceil((rawCfg.start - baseFloor) / 15 / 10) * 10
     );
     currentItemCfg = {
       itemId: nextId,
       start: rawCfg.start,
       floor: effFloor,
-      step: rawCfg.step || 100,
+      step: rawCfg.step || autoStep,
     };
+  } else {
+    // ===== 入力ゼロの自動サイクル（既定動作）=====
+    // 記録済みの初回価格(sp)を開始価格として、下限=開始-1500・100円/日で周回。
+    // 2000円未満の商品は周回させず従来ルール（1000円以下で停止）に任せる
+    const m = (cfgData[`${platformId}_meta`] || {})[nextId];
+    if (m && m.sp && m.sp >= 2000) {
+      const baseFloor = Math.max(300, m.sp - 1500);
+      const cyc = m.cyc || 0;
+      const effFloor = Math.max(
+        300,
+        Math.round((baseFloor * Math.pow(0.9, Math.max(0, cyc - 1))) / 10) * 10
+      );
+      currentItemCfg = { itemId: nextId, start: m.sp, floor: effFloor, step: 100 };
+    }
   }
   await chrome.storage.local.set({ currentItemCfg });
 
